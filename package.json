@@ -1,0 +1,14 @@
+{
+  "name": "project-gamma",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Project Gamma: personal practice portal for computer networks and x86/x64 assembly",
+  "scripts": {
+    "check": "node tools/check.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

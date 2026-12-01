@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+# the book itself never goes in this public repo
+*.pdf

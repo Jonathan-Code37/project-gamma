@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  CSP lives here because GitHub Pages can't send headers. No inline scripts or
+  styles anywhere, so no 'unsafe-inline'. connect-src pins network traffic to
+  this site + Supabase; after creating the project, replace *.supabase.co with
+  the exact project host (see README).
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d0a13">
+<meta name="description" content="Project Gamma: פורטל תרגול אישי לרשתות מחשבים ולאסמבלי x86/x64.">
+<title>Project Gamma</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/ibm-plex-sans-hebrew-hebrew-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/screens.css">
+<script src="vendor/supabase.js" defer></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div id="app" class="app">
+  <noscript><p class="noscript">Project Gamma צריך JavaScript כדי לעבוד.</p></noscript>
+</div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# Same line endings everywhere (the content parser handles CRLF too, but diffs stay clean)
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
