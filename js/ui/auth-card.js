@@ -10,6 +10,8 @@ import { toUserMessage, passwordProblem, PASSWORD_HINT } from '../data/errors.js
 import { MIN_PASSWORD } from '../config.js';
 import { computeStreak, questionTotals, overallProgress } from '../data/stats.js';
 import { progressBar } from './widgets.js';
+import { computeXp } from '../data/xp.js';
+import { levelSummary } from './xp-widgets.js';
 
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -220,6 +222,7 @@ function sessionCard(variant) {
       h('div', h('dt', 'רצף'), h('dd', `${streak.current} ימים`, h('small', ` · שיא ${streak.best}`))),
       h('div', h('dt', 'נפתרו'), h('dd', `${totals.solved} שאלות`)),
       h('div', { class: 'session-progress' }, h('dt', 'התקדמות'), h('dd', progressBar(overall.pct, { size: 'sm' }), h('span', { class: 'session-pct' }, `${overall.pct}%`)))),
+    store.content ? levelSummary(computeXp(store), { compact: true }) : null,
     h('div', { class: 'session-actions' },
       h('a', { class: 'btn btn-ghost btn-sm', href: '#/settings' }, 'הגדרות'),
       logout));

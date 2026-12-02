@@ -12,6 +12,8 @@ import {
 import { COURSES, getChapter, chapterLabel } from '../content/catalog-index.js';
 import { loadAllChapters } from '../content/loader.js';
 import { formatLongDate, formatStamp, todayKey } from '../util/dates.js';
+import { computeXp, weeklyQuests } from '../data/xp.js';
+import { levelSummary, xpBreakdown, questList } from '../ui/xp-widgets.js';
 
 const EVENT_TEXT = {
   answer_correct: ['ok', 'OK', 'תשובה נכונה'],
@@ -106,6 +108,7 @@ export function render() {
     const overall = overallProgress(store.chapters);
     const target = continueTarget(store.chapters, store.questions);
     const totalQuestions = content ? [...content.values()].reduce((n, c) => n + c.questions.length, 0) : null;
+    const xp = store.content ? computeXp(store) : null;
 
     mount(el,
       h('header', { class: 'page-head' },
@@ -138,6 +141,9 @@ export function render() {
           panel({ title: 'מסלולים', icon: '>_' }, h('div', { class: 'tracks' }, coursesPanel(content))),
           panel({ title: 'פעילות ב-30 השבועות האחרונים', icon: '▦' }, heatmap(store.days, { weeks: 30 }))),
         h('aside', { class: 'dash-side' },
+          xp ? panel({ title: 'דרגה ו-XP', icon: '★', className: 'panel-xp' }, levelSummary(xp), xpBreakdown(xp)) : null,
+          panel({ title: 'משימות השבוע', icon: '!', actions: h('span', { class: 'panel-note' }, 'מתאפס ביום ראשון') },
+            questList(weeklyQuests(store.days))),
           panel({ title: 'השבוע במספרים', icon: '#' },
             h('div', { class: 'minis' },
               h('div', { class: 'mini' }, h('span', { class: 'mini-value' }, String(week.answers)), h('span', { class: 'mini-label' }, 'תשובות')),

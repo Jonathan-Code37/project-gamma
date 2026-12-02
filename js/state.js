@@ -9,6 +9,7 @@
  *   'recovery'  came back from a password-reset email link
  */
 import { createBackend } from './data/backend.js';
+import { loadAllChapters } from './content/loader.js';
 
 export const store = {
   backend: null,
@@ -18,6 +19,7 @@ export const store = {
   chapters: new Map(), // chapter_id  -> row
   days: [], // [{ day, correct, wrong, chapters_completed }]
   events: [], // newest first
+  content: null, // Map chapter_id -> parsed chapter (public content; XP needs the question types)
   ready: false,
   recovery: false,
   dataError: null,
@@ -85,7 +87,11 @@ async function safeLoad() {
 
 export async function loadUserData() {
   const b = store.backend;
-  const [profile, progress, activity] = await Promise.all([b.getProfile(), b.loadProgress(), b.loadActivity()]);
+  // Content loads in parallel (cached, never rejects: a missing chapter is empty).
+  const [profile, progress, activity, content] = await Promise.all([
+    b.getProfile(), b.loadProgress(), b.loadActivity(), loadAllChapters(),
+  ]);
+  store.content = content;
   store.profile = profile;
   store.questions = new Map(progress.questions.map((r) => [r.question_id, r]));
   store.chapters = new Map(progress.chapters.map((r) => [r.chapter_id, r]));

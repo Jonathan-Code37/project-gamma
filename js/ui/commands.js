@@ -10,6 +10,7 @@ import {
   computeStreak, computeWeek, questionTotals, overallProgress, continueTarget,
 } from '../data/stats.js';
 import { formatLongDate } from '../util/dates.js';
+import { computeXp, weeklyQuests } from '../data/xp.js';
 import { APP_VERSION } from '../config.js';
 
 const go = (hash) => {
@@ -26,6 +27,7 @@ const HELP = [
   ['c', 'המשך מאיפה שעצרת'],
   ['review | mistakes', 'שאלות לחזרה / טעויות פתוחות'],
   ['stats', 'סיכום מהיר'],
+  ['xp', 'דרגה, XP ומשימות השבוע'],
   ['whoami', 'מי מחובר'],
   ['settings', 'הגדרות'],
   ['logout', 'התנתקות'],
@@ -136,6 +138,24 @@ const HANDLERS = {
     log('info', `שאלות: ${q.solved} נפתרו · ${q.mistakes} טעויות פתוחות · ${q.flagged} לחזרה`);
     log('info', `רצף: ${st.current} ימים (שיא ${st.best})`);
     log('info', `השבוע: ${w.answers} תשובות${w.accuracy == null ? '' : ` · ${w.accuracy}% דיוק`}`);
+    return { open: true };
+  },
+  xp() {
+    if (needAuth()) return undefined;
+    if (!store.content) {
+      log('warn', 'התוכן עוד נטען. נסה שוב בעוד רגע.');
+      return { open: true };
+    }
+    // LRI…PDI keeps "+50 XP" and "3/10" reading left to right inside a Hebrew line.
+    const ltr = (s) => `⁦${s}⁩`;
+    const x = computeXp(store);
+    const l = x.level;
+    log('xp', `דרגה ${l.level}: ${l.name} · ${ltr(`${x.total} XP`)}`);
+    log('info', l.next ? `עוד ${ltr(`${l.toNext} XP`)} לדרגה ${l.next.level}: ${l.next.name}` : 'הדרגה הגבוהה ביותר');
+    log('info', `מקורות: שאלות ${x.parts.questions} · פרקים ${x.parts.chapters} · ימים ${x.parts.days} · משימות ${x.parts.quests}`);
+    for (const q of weeklyQuests(store.days)) {
+      log(q.done ? 'ok' : 'info', `${q.done ? '✓' : '·'} ${q.title} · ${q.count.includes('תשובות') ? q.count : ltr(q.count)} · ${ltr(`+${q.xp} XP`)}`);
+    }
     return { open: true };
   },
   whoami() {

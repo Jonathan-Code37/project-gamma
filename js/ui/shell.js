@@ -8,6 +8,7 @@ import { runCommand } from './commands.js';
 import { log } from './bus.js';
 import { store, isSignedIn, signOut, subscribe } from '../state.js';
 import { computeStreak, questionTotals } from '../data/stats.js';
+import { computeXp } from '../data/xp.js';
 import { branchTag } from './widgets.js';
 
 const TABS = [
@@ -78,11 +79,20 @@ export function createShell(root) {
       h('summary', { class: 'user-chip', 'aria-label': `החשבון של ${name}` },
         h('span', { class: 'avatar avatar-sm', 'aria-hidden': 'true' }, (p?.username || name)[0]?.toUpperCase() || '?'),
         h('span', { class: 'user-chip-name', dir: 'ltr' }, p?.username || ''),
+        store.content ? levelChip() : null,
         h('span', { class: 'user-chip-streak', title: 'רצף ימים', dir: 'ltr' }, `▲${streak.current}`)),
       h('div', { class: 'user-menu-pop' },
         h('p', { class: 'user-menu-who', dir: 'ltr' }, h('span', { class: 'dot dot-ok' }), 'Logged in as user: ', h('b', p?.username || '')),
         h('a', { class: 'user-menu-item', href: '#/settings' }, 'הגדרות'),
         logoutBtn)));
+  }
+
+  function levelChip() {
+    const { level, total } = computeXp(store);
+    return h('span', {
+      class: 'user-chip-level', dir: 'ltr',
+      title: `דרגה ${level.level}: ${level.name} · ${total} XP`,
+    }, `LV${level.level}`);
   }
 
   function drawPath() {

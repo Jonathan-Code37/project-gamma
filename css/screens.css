@@ -106,6 +106,7 @@
 .user-chip:hover, .user-menu[open] .user-chip { border-color: var(--accent); }
 .user-chip-name { font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: 600; }
 .user-chip-streak { color: var(--warn); font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: 600; }
+.user-chip-level { padding: 0 5px; background: var(--accent-deep); color: var(--accent-hi); font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: 700; }
 .user-menu-pop {
   position: absolute;
   top: calc(100% + 8px);
@@ -252,6 +253,7 @@
 .cl.lvl-info .cl-lvl { color: var(--cyan); }
 .cl.lvl-save .cl-lvl { color: var(--accent); }
 .cl.lvl-cmd .cl-lvl { color: var(--text-mute); }
+.cl.lvl-xp .cl-lvl, .cl-lvl.lvl-xp { color: var(--warn); }
 
 /* ---------- boot log ---------- */
 .boot { padding: 10vh 0 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-dim); max-width: 560px; margin: 0 auto; }

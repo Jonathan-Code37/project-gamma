@@ -5,9 +5,9 @@
 import { h, clear } from './dom.js';
 import { formatTime } from '../util/dates.js';
 
-const LEVELS = { ok: 'OK', err: 'ERR', warn: 'WARN', info: 'INFO', save: 'SAVE', cmd: '>' };
+const LEVELS = { ok: 'OK', err: 'ERR', warn: 'WARN', info: 'INFO', save: 'SAVE', cmd: '>', xp: 'XP' };
 const MAX_LINES = 120;
-const ANNOUNCE = new Set(['ok', 'err', 'save', 'warn']);
+const ANNOUNCE = new Set(['ok', 'err', 'save', 'warn', 'xp']);
 
 export function createConsole({ onCommand }) {
   const lines = h('ol', { class: 'console-lines' });

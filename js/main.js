@@ -8,6 +8,7 @@ import { startRouter } from './router.js';
 import { openRecoveryDialog } from './ui/dialogs.js';
 import { errorState } from './ui/widgets.js';
 import { log } from './ui/bus.js';
+import { startXpFeed } from './ui/xp-feed.js';
 import { initStore, store, subscribe } from './state.js';
 import { toUserMessage } from './data/errors.js';
 import { COURSES } from './content/catalog-index.js';
@@ -49,6 +50,7 @@ async function boot() {
   if (store.backend.kind === 'local') log('warn', 'מצב הדגמה: ההתקדמות נשמרת רק בדפדפן הזה');
   if (store.dataError) log('err', toUserMessage(store.dataError));
 
+  startXpFeed();
   startRouter(shell);
   if (store.recovery) openRecoveryDialog();
   subscribe((type) => {

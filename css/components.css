@@ -624,6 +624,53 @@ input[type="date"].input { color-scheme: dark; }
 .faq-item[open] summary::before { content: "▾"; }
 .faq-item > .rt { padding: 0 14px 14px; }
 
+/* ---------- XP: level, segmented bars, quests ---------- */
+.seg { display: flex; gap: 3px; }
+.seg > span { flex: 1; height: 10px; }
+.seg-on { background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
+.seg-off { background: var(--accent-deeper); }
+.seg-sm > span { height: 6px; }
+.seg-sm .seg-on { box-shadow: none; }
+
+.lvl { display: grid; gap: 8px; }
+.lvl-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.lvl-badge {
+  padding: 2px 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.lvl-name { font-size: var(--fs-lg); }
+.lvl-total { margin-inline-start: auto; color: var(--text-mute); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.lvl-next { color: var(--text-dim); font-size: var(--fs-sm); }
+.lvl-compact { padding-top: 12px; }
+.lvl-compact .lvl-name { font-size: var(--fs-md); }
+.xp-parts { margin-top: 10px; color: var(--text-mute); font-size: var(--fs-xs); }
+
+.panel-note { color: var(--text-mute); font-size: var(--fs-xs); }
+.quests { list-style: none; display: grid; gap: 14px; }
+.quest { display: grid; gap: 6px; }
+.quest-row { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.quest-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--line-strong);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.quest-title { flex: 1; min-width: 0; }
+.quest-count { color: var(--text-mute); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.quest-xp { color: var(--warn); font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: 600; }
+.quest-done .quest-check { border-color: var(--ok); background: var(--ok); }
+.quest-done .quest-title { color: var(--text-mute); }
+.quest-done .seg-on { background: var(--ok); }
+
 .fineprint { margin-top: 16px; color: var(--text-mute); font-size: var(--fs-xs); line-height: 1.6; }
 .dev-warn {
   margin-bottom: 14px;
