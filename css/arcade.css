@@ -391,6 +391,7 @@
 .home-main { gap: 0; }
 .home-rank { min-height: 1.4em; margin-bottom: 14px; color: var(--text-dim); font-size: var(--fs-sm); text-align: center; }
 .home-rank b { color: var(--accent-hi); }
+.home-rank.is-error { color: var(--err); }
 .hero-art { gap: 26px; align-items: center; filter: drop-shadow(0 0 18px rgba(184, 140, 255, 0.4)); }
 .hero-words { width: min(560px, 62vw); }
 .home .px-bot { width: 130px; margin-bottom: 0; }

@@ -49,12 +49,14 @@ index.html
 **טריגרים על `auth.users`:**
 - `enforce_signup_allowlist` (before insert) דוחה מייל שלא ב-`allowed_emails`.
 - `on_auth_user_created` (after insert) יוצר פרופיל. שם משתמש תפוס או לא תקין **לא** מפיל את ההרשמה: הוא מתחלף ב-`user_xxxxxxxx`. אחרת ההודעה הייתה זהה ל"מייל חסום", והמשתמש לא היה יודע מה הבעיה.
+- `block_email_change` (before update of email) חוסם שינוי מייל. ראה "הרחקת משתמש" למטה.
 
 ## מודל אבטחה
 
 - `anon`: אין לו שום הרשאה על שום טבלה.
 - `authenticated`: ‏`SELECT` בלבד, ו-RLS מגביל לשורות שלו. כתיבה רק דרך הפונקציות.
 - `allowed_emails`: יש RLS ואין מדיניות ואין הרשאות, אז אין אליה גישה דרך ה-API.
+- **הרחקת משתמש:** רשימת המורשים נבדקת בכל קריאה ובכל כתיבה, לא רק בהרשמה. כל מדיניות קריאה כוללת `(select private.is_allowed())`, וכל פונקציית כתיבה מתחילה ב-`private.require_allowed()` (קוד `42501`, ‏"account removed"). מחיקת מייל מ-`allowed_emails` מנתקת את החשבון מיד, גם חיבור שכבר פתוח: הוא רואה 0 שורות וכל שמירה נכשלת. הנתונים שלו נשארים מוסתרים, והחזרת המייל לרשימה מחזירה הכל. מחיקה לצמיתות: גם Authentication → Users. המייל של משתמש נעול (`block_email_change`), כדי שמי שהוסר לא יעבור לכתובת אחרת שברשימה. האתר מציג למשתמש שהוסר "לחשבון הזה כבר אין גישה" (`ACCOUNT_REMOVED` ב-`errors.js`).
 - כל טבלה עם RLS מקבלת גם `grant`/`revoke` מפורש. RLS בלי grant נותן "permission denied", ו-grant בלי RLS נותן דליפה.
 - **CSP** ב-`<meta>` (‏GitHub Pages לא שולח headers): ‏`script-src 'self'`, ‏`style-src 'self'`, ו-`connect-src` נעול לאתר ול-Supabase. שינויי סגנון מקוד נעשים רק דרך CSSOM (`el.style.setProperty`), שה-CSP מתיר.
 - **Trusted Types** (‏`require-trusted-types-for 'script'; trusted-types 'none'`): הדפדפן עצמו זורק שגיאה על `innerHTML`, ‏`insertAdjacentHTML`, ‏`eval` וכדומה. גם אם שינוי עתידי ישכח את הכלל "בלי innerHTML", זה לא יעבוד במקום להיות פרצה.

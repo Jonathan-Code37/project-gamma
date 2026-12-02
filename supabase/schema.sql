@@ -13,6 +13,10 @@
 --   * anon (signed-out visitors) can reach nothing.
 --   * Sign-up is closed: a trigger rejects every email that is not listed in
 --     public.allowed_emails. Add friends there (see the bottom of this file).
+--   * The allowlist is checked on every read and write too, not only at sign-up:
+--     deleting an email from public.allowed_emails cuts that account off at once,
+--     even a session that is already open. Emails cannot be changed, so a removed
+--     user cannot switch to another address on the list.
 --   * Every table that gets RLS also gets an explicit grant/revoke. RLS without a
 --     grant yields "permission denied"; a grant without RLS yields a leak.
 -- =====================================================================
@@ -93,6 +97,56 @@ group by e.user_id, (e.at at time zone 'Asia/Jerusalem')::date;
 
 
 -- ---------------------------------------------------------------------
+-- 1b. Private schema + "is this account still on the allowlist?"
+--     The "private" schema is not exposed by the Data API.
+-- ---------------------------------------------------------------------
+
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+-- The read policies below call private.is_allowed() as the signed-in user, so
+-- that role needs USAGE on the schema and EXECUTE on that one function. Every
+-- other private function stays revoked, and new ones start revoked (see the
+-- "alter default privileges" lines in section 2).
+grant usage on schema private to authenticated;
+
+-- True when the caller's current email is in public.allowed_emails. SECURITY
+-- DEFINER because the caller may read neither auth.users nor the allowlist.
+-- It only ever answers about the caller (auth.uid()), never about anyone else.
+create or replace function private.is_allowed()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from auth.users u
+    join public.allowed_emails a on a.email = lower(u.email)
+    where u.id = (select auth.uid())
+  );
+$$;
+revoke execute on function private.is_allowed() from public, anon;
+grant  execute on function private.is_allowed() to authenticated;
+
+-- Used by the write functions in section 3 (which run as the owner).
+create or replace function private.require_allowed()
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_allowed() then
+    raise exception 'account removed: email is no longer on the allowlist' using errcode = '42501';
+  end if;
+end;
+$$;
+revoke execute on function private.require_allowed() from public, anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
 -- 2. Row Level Security + grants (read-own only)
 -- ---------------------------------------------------------------------
 
@@ -110,21 +164,27 @@ grant select on public.profiles, public.chapter_progress, public.question_progre
                 public.activity_events, public.activity_days
   to authenticated;
 
+-- "(select ...)" makes Postgres run each check once per query, not once per row.
+-- A removed account (email no longer on the allowlist) sees zero rows everywhere.
 drop policy if exists "read own profile" on public.profiles;
 create policy "read own profile" on public.profiles
-  for select to authenticated using (id = (select auth.uid()));
+  for select to authenticated
+  using (id = (select auth.uid()) and (select private.is_allowed()));
 
 drop policy if exists "read own chapter progress" on public.chapter_progress;
 create policy "read own chapter progress" on public.chapter_progress
-  for select to authenticated using (user_id = (select auth.uid()));
+  for select to authenticated
+  using (user_id = (select auth.uid()) and (select private.is_allowed()));
 
 drop policy if exists "read own question progress" on public.question_progress;
 create policy "read own question progress" on public.question_progress
-  for select to authenticated using (user_id = (select auth.uid()));
+  for select to authenticated
+  using (user_id = (select auth.uid()) and (select private.is_allowed()));
 
 drop policy if exists "read own activity" on public.activity_events;
 create policy "read own activity" on public.activity_events
-  for select to authenticated using (user_id = (select auth.uid()));
+  for select to authenticated
+  using (user_id = (select auth.uid()) and (select private.is_allowed()));
 
 -- allowed_emails: RLS on, zero policies, zero grants = deny all through the API.
 
@@ -140,12 +200,8 @@ alter default privileges in schema public revoke all on sequences from anon, aut
 
 
 -- ---------------------------------------------------------------------
--- 2b. Private helpers. The "private" schema is not exposed by the Data API,
---     and nobody but the owner can use it.
+-- 2b. More private helpers (the schema itself is created in section 1b).
 -- ---------------------------------------------------------------------
-
-create schema if not exists private;
-revoke all on schema private from public, anon, authenticated;
 
 -- Spam guard: at most 1500 logged actions per user in any 24 hours. A real study
 -- day is far below that; this only stops a script (or a stolen session) from
@@ -187,6 +243,7 @@ begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  perform private.require_allowed();
   if p_question_id is null
      or p_question_id !~ '^[a-z]{2,8}-[0-9]{2}\.q[0-9]{2,3}$'
      or p_correct is null then
@@ -244,6 +301,7 @@ begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  perform private.require_allowed();
   if p_question_id is null
      or p_question_id !~ '^[a-z]{2,8}-[0-9]{2}\.q[0-9]{2,3}$'
      or p_flagged is null then
@@ -281,6 +339,7 @@ begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  perform private.require_allowed();
   if p_chapter_id is null
      or p_chapter_id !~ '^[a-z]{2,8}-[0-9]{2}$'
      or p_status is null
@@ -343,6 +402,7 @@ begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  perform private.require_allowed();
   if v_username is null or v_username !~ '^[a-z0-9_]{3,20}$' then
     raise exception 'invalid username' using errcode = '22023';
   end if;
@@ -384,6 +444,7 @@ begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  perform private.require_allowed();
   delete from public.question_progress where user_id = v_uid;
   delete from public.chapter_progress  where user_id = v_uid;
   delete from public.activity_events   where user_id = v_uid;
@@ -464,10 +525,35 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Emails are what the allowlist checks, so they cannot change. Otherwise a
+-- removed user could switch to an address that is on the list but has not
+-- signed up yet. The site has no "change email" screen anyway. To fix a wrong
+-- email: delete the user in Authentication -> Users and sign up again.
+create or replace function public.block_email_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.email is distinct from old.email then
+    raise exception 'email changes are disabled' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists block_email_change on auth.users;
+create trigger block_email_change
+  before update of email on auth.users
+  for each row execute function public.block_email_change();
+
 revoke execute on function public.enforce_signup_allowlist() from public, anon, authenticated;
 revoke execute on function public.handle_new_user()          from public, anon, authenticated;
+revoke execute on function public.block_email_change()       from public, anon, authenticated;
 grant  execute on function public.enforce_signup_allowlist() to supabase_auth_admin;
 grant  execute on function public.handle_new_user()          to supabase_auth_admin;
+grant  execute on function public.block_email_change()       to supabase_auth_admin;
 
 -- Backfill: users that existed before this schema get a profile too.
 insert into public.profiles (id, username, display_name)
@@ -488,7 +574,10 @@ on conflict (id) do nothing;
 --   ('friend@example.com', 'friend')
 -- on conflict (email) do nothing;
 --
--- Remove someone (their existing account keeps working; delete it in Auth -> Users):
+-- Remove someone. Takes effect at once, also for a session that is open right now:
+-- they see no data and every save fails. Their rows stay in the database (hidden),
+-- so adding the email back restores everything. To erase the account and its data
+-- for good, also delete the user in Authentication -> Users.
 -- delete from public.allowed_emails where email = 'friend@example.com';
 
 

@@ -12,6 +12,7 @@ import { store, isSignedIn, signOut, subscribe } from '../state.js';
 import { continueTarget, questionTotals } from '../data/stats.js';
 import { computeXp } from '../data/xp.js';
 import { chapterLabel } from '../content/catalog-index.js';
+import { toUserMessage } from '../data/errors.js';
 
 function hero() {
   return h('div', { class: 'hero' },
@@ -23,6 +24,9 @@ function hero() {
 }
 
 function rankLine() {
+  // Signed in but the data did not load (removed account, network...): say so here,
+  // the menu has no other place for it since the side card is gone when signed in.
+  if (store.dataError) return h('p', { class: 'home-rank is-error', role: 'alert' }, toUserMessage(store.dataError));
   if (!store.content) return h('p', { class: 'home-rank' });
   const l = computeXp(store).level;
   return h('p', { class: 'home-rank' },

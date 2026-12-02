@@ -3,7 +3,7 @@
  * signed-in user's rows); every write goes through an RPC function from
  * supabase/schema.sql. Needs vendor/supabase.js (UMD build -> window.supabase).
  */
-import { AppError, mapAuthError, mapDbError } from './errors.js';
+import { AppError, ACCOUNT_REMOVED, mapAuthError, mapDbError } from './errors.js';
 
 const PROFILE_COLS = 'id, username, display_name, plan_start, created_at';
 const QUESTION_COLS = 'question_id, chapter_id, attempts, correct_count, wrong_count, last_result, first_solved_at, flagged, updated_at';
@@ -110,7 +110,9 @@ export function createSupabaseBackend(url, anonKey) {
     async getProfile() {
       const id = uid();
       const row = await select(client.from('profiles').select(PROFILE_COLS).eq('id', id).maybeSingle());
-      if (!row) throw new AppError('profile_missing', 'הפרופיל לא נמצא. הרץ שוב את supabase/schema.sql (הוא משלים פרופילים חסרים).');
+      // RLS hides the profile when the email was removed from the allowlist. (A truly
+      // missing profile is filled in by re-running supabase/schema.sql.)
+      if (!row) throw new AppError('account_removed', ACCOUNT_REMOVED);
       return { ...row, email: session?.user?.email || null };
     },
 

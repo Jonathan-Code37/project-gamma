@@ -15,6 +15,8 @@ export class AppError extends Error {
 }
 
 const NETWORK = 'אין חיבור לשרת. בדוק את האינטרנט ונסה שוב.';
+/** Shown when the email was removed from the allowlist (RLS hides everything, writes fail). */
+export const ACCOUNT_REMOVED = 'לחשבון הזה כבר אין גישה לאתר. אם זו טעות, פנה למי שהזמין אותך.';
 
 /** Hint shown next to every new-password field. */
 export const PASSWORD_HINT = `לפחות ${MIN_PASSWORD} תווים, עם אותיות באנגלית וספרות`;
@@ -98,6 +100,7 @@ export function mapDbError(error) {
   if (code === '28000' || code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(msg)) {
     return make('session_expired', 'החיבור פג. התחבר מחדש.');
   }
+  if (code === '42501' && /account removed/i.test(msg)) return make('account_removed', ACCOUNT_REMOVED);
   if (code === '42501') return make('forbidden', 'אין הרשאה לפעולה הזו.');
   if (code === '42P01' || code === '42883' || code === 'PGRST202' || code === 'PGRST205') {
     return make('schema_missing', 'מסד הנתונים עוד לא הוגדר: צריך להריץ את supabase/schema.sql.');

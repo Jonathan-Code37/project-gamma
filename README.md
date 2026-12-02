@@ -45,6 +45,8 @@ node tools/check.mjs
    on conflict (email) do nothing;
    ```
    אל תכתוב מיילים אמיתיים בתוך `schema.sql`: הריפו ציבורי.
+
+   **להרחיק מישהו:** `delete from public.allowed_emails where email = '...';`. זה תופס מיד, גם אם הוא מחובר באותו רגע: הוא לא רואה כלום וכל שמירה נכשלת. הנתונים שלו נשארים מוסתרים, ואם תחזיר את המייל לרשימה הכל חוזר. כדי למחוק אותו לצמיתות, מחק גם את המשתמש ב-Authentication → Users.
 4. **Authentication → Providers → Email:**
    - כבה את **Confirm email**. שירות המייל המובנה של Supabase שולח רק לחברי הצוות של הפרויקט, ולכן חברים לא יקבלו מייל אישור. ההגנה על ההרשמה היא רשימת המורשים.
    - קבע אורך סיסמה מינימלי של 8, וב-**Password Requirements** בחר **Letters and digits** (האתר בודק את אותו כלל לפני השליחה).
