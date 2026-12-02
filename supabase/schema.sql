@@ -368,8 +368,9 @@ grant execute on function public.reset_my_progress()              to authenticat
 -- ---------------------------------------------------------------------
 
 -- Rejects any sign-up whose email is not in public.allowed_emails.
--- The browser then gets "Database error saving new user", which the app
--- translates to "this email is not on the allowed list".
+-- The browser gets a 500 with this message (older Auth versions: "Database
+-- error saving new user"); js/data/errors.js turns both into the Hebrew
+-- "this email is not on the allowed list".
 create or replace function public.enforce_signup_allowlist()
 returns trigger
 language plpgsql

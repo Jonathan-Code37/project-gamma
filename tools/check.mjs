@@ -157,6 +157,16 @@ for (const m of config.matchAll(/eyJ[\w-]+\.(eyJ[\w-]+)\.[\w-]+/g)) {
     if (payload.role && payload.role !== 'anon') error('js/config.js', `מפתח JWT עם role=${payload.role}. מותר רק anon!`);
   } catch { /* not a JWT */ }
 }
+// The CSP must allow exactly the Supabase host the app talks to, or every request is blocked.
+const sbUrl = config.match(/SUPABASE_URL\s*=\s*'([^']*)'/)?.[1];
+if (sbUrl && csp) {
+  const connect = csp.match(/connect-src([^;]*)/)?.[1]?.trim().split(/\s+/) || [];
+  let origin = null;
+  try { origin = new URL(sbUrl).origin; } catch { error('js/config.js', `SUPABASE_URL לא תקין: ${sbUrl}`); }
+  if (origin && !connect.includes(origin)) {
+    error('index.html', `ה-CSP (connect-src) לא כולל את ${origin} מ-js/config.js: כל הבקשות ל-Supabase ייחסמו`);
+  }
+}
 
 // ---------------------------------------------------------------- summary
 console.log(`\n${errors ? '✗' : '✓'} ${errors} שגיאות, ${warnings} אזהרות`);

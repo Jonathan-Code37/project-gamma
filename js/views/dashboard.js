@@ -129,7 +129,7 @@ export function render() {
           sub: `שיא: ${streak.best} ימים`, tone: streak.current ? 'stat-hot' : '',
         }),
         statCard({
-          label: 'לחזרה', icon: '[⚑]', value: String(totals.flagged + totals.mistakes),
+          label: 'לחזרה', icon: '[⚑]', value: String(totals.review),
           sub: h('a', { href: '#/review' }, `${totals.flagged} מסומנות · ${totals.mistakes} טעויות`),
         })),
 

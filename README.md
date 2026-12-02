@@ -53,7 +53,7 @@ node tools/check.mjs
    - Redirect URLs: `http://localhost:8081/**` וגם `https://jonathan-code37.github.io/project-gamma/**`
 6. **Project Settings → API Keys:** העתק את ה-**Project URL** ואת המפתח הציבורי (**anon** / **publishable**) לתוך `js/config.js`.
    **לעולם לא** את ה-`service_role` / `secret`: הוא עוקף את כל ההגנות. ‏`tools/check.mjs` עוצר אם הוא מופיע שם.
-7. ב-`index.html`, בתוך ה-CSP, החלף את `https://*.supabase.co` בכתובת המדויקת של הפרויקט (למשל `https://abcdxyz.supabase.co`).
+7. ב-`index.html`, בתוך ה-CSP, ב-`connect-src` צריכה להופיע הכתובת המדויקת של הפרויקט (למשל `https://abcdxyz.supabase.co`), אותה כתובת כמו ב-`js/config.js`. אם מחליפים פרויקט, מחליפים בשני המקומות.
 8. בדיקה: הירשם מהאתר עם מייל מהרשימה. מייל שלא ברשימה יקבל "המייל הזה לא ברשימת המורשים".
 
 **איפוס סיסמה** עובד דרך מייל. בלי שרת מייל משלך (Custom SMTP), Supabase שולח רק לחברי הצוות של הפרויקט. אם חבר שוכח סיסמה, אפשר לאפס לו ידנית ב-Authentication → Users.

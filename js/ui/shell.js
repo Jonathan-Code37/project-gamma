@@ -52,8 +52,8 @@ export function createShell(root) {
     const t = questionTotals(store.questions);
     tabsEl.replaceChildren(...TABS.map((tab) => h('a', {
       class: 'tab', href: tab.href, 'aria-current': tab.id === section ? 'page' : null,
-    }, tab.label, tab.id === 'review' && t.flagged + t.mistakes
-      ? h('span', { class: 'tab-badge', dir: 'ltr' }, String(t.flagged + t.mistakes))
+    }, tab.label, tab.id === 'review' && t.review
+      ? h('span', { class: 'tab-badge', dir: 'ltr' }, String(t.review))
       : null)));
   }
 

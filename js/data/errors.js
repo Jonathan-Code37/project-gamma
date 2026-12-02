@@ -46,8 +46,11 @@ export function mapAuthError(error) {
   if (code === 'weak_password' || /password should|password is too/i.test(msg)) {
     return make('weak_password', `הסיסמה חלשה מדי. צריך לפחות ${MIN_PASSWORD} תווים.`);
   }
-  // The allowlist trigger in schema.sql makes GoTrue answer with this generic error.
-  if (code === 'unexpected_failure' || /database error saving new user/i.test(msg)) {
+  // The allowlist trigger in schema.sql. Current GoTrue passes the trigger's own
+  // message through (500, code P0001, "...not on the allowlist"); older versions
+  // answered with the generic "Database error saving new user".
+  if (/allowlist/i.test(msg) || code === 'P0001' || code === 'unexpected_failure'
+      || /database error saving new user/i.test(msg)) {
     return make('not_allowed', 'המייל הזה לא ברשימת המורשים. בקש ממנהל האתר להוסיף אותו, ואז נסה שוב.');
   }
   if (code.startsWith('over_') || status === 429 || /rate limit/i.test(msg)) {

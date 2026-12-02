@@ -68,13 +68,15 @@ export function questionTotals(questions) {
   let mistakes = 0;
   let flagged = 0;
   let attempted = 0;
+  let review = 0; // distinct questions to revisit: flagged OR open mistake (not both counted twice)
   for (const row of questions.values()) {
     if (row.attempts > 0) attempted += 1;
     if (row.last_result === 'correct') solved += 1;
     else if (row.last_result === 'wrong') mistakes += 1;
     if (row.flagged) flagged += 1;
+    if (row.flagged || row.last_result === 'wrong') review += 1;
   }
-  return { solved, mistakes, flagged, attempted };
+  return { solved, mistakes, flagged, attempted, review };
 }
 
 /** contentMap (optional): Map chapterId -> parsed chapter, for question totals. */

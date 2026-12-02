@@ -10,8 +10,8 @@
  * only (localStorage), no account needed. Handy before Supabase is set up.
  * On localhost you can force demo mode with ?local=1 even when keys are set.
  */
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+export const SUPABASE_URL = 'https://dbljjknjslnqcmmlpeso.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_nvBEIS5v44NRxiNpdMTrWQ_LWogBPJ3';
 
 export const APP_VERSION = '0.1.0';
 export const TIME_ZONE = 'Asia/Jerusalem';
