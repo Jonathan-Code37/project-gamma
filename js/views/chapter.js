@@ -3,7 +3,10 @@
  * questions (filterable) plus FAQ.
  */
 import { h } from '../ui/dom.js';
-import { panel, statusTag, chapterTag, emptyState, loadingState, errorState } from '../ui/widgets.js';
+import {
+  panel, statusTag, chapterTag, emptyState, loadingState, errorState, progressBar,
+} from '../ui/widgets.js';
+import { XP_RULES } from '../data/xp.js';
 import { rich } from '../ui/richtext.js';
 import { questionCard } from '../ui/question.js';
 import { log } from '../ui/bus.js';
@@ -36,7 +39,7 @@ export function renderChapter({ id }, query = {}) {
   const ch = getChapter(id);
   if (!ch) return null;
   const course = getCourse(ch.courseId);
-  const el = h('div', { class: 'chapter' });
+  const el = h('div', { class: 'chapter', 'data-track': course.id });
   let parsed = null;
   let loadError = null;
   let filter = 'all';
@@ -61,7 +64,9 @@ export function renderChapter({ id }, query = {}) {
       actions.push(h('button', { type: 'button', class: 'btn btn-sm', onClick: () => busyWrap('in_progress', 'הפרק התחיל') }, 'התחלתי את הפרק'));
     }
     if (st !== 'completed') {
-      actions.push(h('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => busyWrap('completed', 'הפרק הושלם ✓') }, 'סמן כהושלם ✓'));
+      // LRI…PDI keeps "+50 XP" reading left to right inside the Hebrew label.
+      const reward = ch.tag === 'reference' ? '' : ` · ⁦+${XP_RULES.chapter} XP⁩`;
+      actions.push(h('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => busyWrap('completed', 'הפרק הושלם ✓') }, `סמן כהושלם ✓${reward}`));
     } else {
       actions.push(h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onClick: () => busyWrap('in_progress', 'הפרק נפתח מחדש') }, 'פתח מחדש'));
     }
@@ -69,7 +74,15 @@ export function renderChapter({ id }, query = {}) {
       actions.push(h('button', { type: 'button', class: 'link-btn', onClick: () => busyWrap('not_started', 'הסטטוס אופס') }, 'איפוס סטטוס'));
     }
     const text = { not_started: 'עוד לא התחלת', in_progress: 'בתהליך', completed: 'הושלם' }[st];
-    statusSlot.replaceChildren(statusTag(st), h('span', { class: 'ch-status-text' }, text), h('span', { class: 'ch-status-actions' }, actions));
+    let progress = null;
+    if (parsed?.questions.length) {
+      const solved = parsed.questions.filter((q) => questionStatus(store.questions.get(q.id)) === 'solved').length;
+      progress = h('span', { class: 'ch-progress' },
+        progressBar((100 * solved) / parsed.questions.length, { label: 'שאלות שנפתרו בפרק' }),
+        h('span', { class: 'ch-progress-text' }, `${solved} מתוך ${parsed.questions.length} נפתרו`));
+    }
+    statusSlot.replaceChildren(statusTag(st), h('span', { class: 'ch-status-text' }, text), progress,
+      h('span', { class: 'ch-status-actions' }, actions));
   }
 
   function drawFilters() {
@@ -137,7 +150,7 @@ export function renderChapter({ id }, query = {}) {
       h('span', chapterLabel(ch))),
     h('header', { class: 'page-head' },
       h('div', null,
-        h('p', { class: 'page-kicker', dir: 'ltr' }, [ch.id, pagesLabel(ch) && `pp. ${ch.pages[0]}–${ch.pages[1]}`].filter(Boolean).join(' · ')),
+        h('p', { class: 'page-kicker pixel-kicker', dir: 'ltr' }, [ch.id.toUpperCase(), pagesLabel(ch) && `PP. ${ch.pages[0]}–${ch.pages[1]}`].filter(Boolean).join(' · ')),
         h('h1', { class: 'page-title' }, `${chapterLabel(ch)}: ${ch.title} `, chapterTag(ch)),
         h('p', { class: 'page-sub' },
           ch.pages ? `בספר: ${pagesLabel(ch)}` : course.source,
@@ -169,6 +182,7 @@ export function renderChapter({ id }, query = {}) {
   }).catch((e) => {
     loadError = toUserMessage(e);
   }).finally(() => {
+    drawStatus();
     drawFilters();
     drawQuestions();
     if (query.q) {

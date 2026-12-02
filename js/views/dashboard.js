@@ -1,18 +1,21 @@
 /**
- * Dashboard. Same information order as Optimio's (greeting + main action,
- * a row of stat cards, a wide main column and a side column), redesigned as
- * terminal panels for Project Gamma.
+ * Dashboard (design E: A's layout in B's arcade materials). Greeting + four
+ * pixel numbers, the big "continue" card, XP + weekly quests, tracks + this
+ * week, the 30-week heatmap and the server log.
  */
 import { h, mount } from '../ui/dom.js';
-import { panel, progressBar, heatmap, asciiBar } from '../ui/widgets.js';
+import { panel, progressBar, heatmap } from '../ui/widgets.js';
 import { store, subscribe } from '../state.js';
 import {
   computeStreak, computeWeek, questionTotals, overallProgress, courseProgress, computePace, continueTarget,
+  questionStatus,
 } from '../data/stats.js';
-import { COURSES, getChapter, chapterLabel } from '../content/catalog-index.js';
+import { COURSES, getChapter, getCourse, chapterLabel } from '../content/catalog-index.js';
 import { loadAllChapters } from '../content/loader.js';
-import { formatLongDate, formatStamp, todayKey } from '../util/dates.js';
-import { computeXp, weeklyQuests } from '../data/xp.js';
+import {
+  formatLongDate, formatStamp, todayKey, startOfWeek, addDays,
+} from '../util/dates.js';
+import { computeXp, weeklyQuests, XP_RULES } from '../data/xp.js';
 import { levelSummary, xpBreakdown, questList } from '../ui/xp-widgets.js';
 
 const EVENT_TEXT = {
@@ -26,15 +29,7 @@ const EVENT_TEXT = {
   chapter_reset: ['info', 'RST', 'פרק אופס'],
 };
 
-function statCard({ label, icon, value, sub, tone = '' }) {
-  return h('div', { class: `stat ${tone}`.trim() },
-    h('div', { class: 'stat-head' },
-      h('span', { class: 'stat-label' }, label),
-      h('span', { class: 'stat-icon', 'aria-hidden': 'true', dir: 'ltr' }, icon)),
-    h('div', { class: 'stat-value' }, value),
-    sub ? h('div', { class: 'stat-sub' }, sub) : null);
-}
-
+/** One line per track: "רשתות · week 4/30 · מאחר ב-0.5 שב׳" + what the plan expects now. */
 function paceLine(trackId) {
   const p = computePace(trackId, store.chapters, store.profile?.plan_start || todayKey());
   let verdict;
@@ -49,16 +44,68 @@ function paceLine(trackId) {
     verdict = `מאחר ב-${Math.abs(p.delta).toFixed(1)} שב׳`;
     tone = 'warn';
   }
-  const pct = p.totalWeeks ? Math.min(100, (p.actual / p.totalWeeks) * 100) : 0;
   return h('div', { class: 'pace' },
     h('div', { class: 'pace-row' },
       h('strong', p.track.title),
       h('span', { class: 'pace-week', dir: 'ltr' }, `week ${p.week}/${p.totalWeeks}`),
       h('span', { class: `pace-verdict tone-${tone}` }, verdict)),
-    progressBar(pct, { size: 'sm', label: `התקדמות בתוכנית ${p.track.title}` }),
     p.expected
       ? h('p', { class: 'pace-note' }, 'לפי התוכנית: ', h('a', { href: `#/chapter/${p.expected.id}` }, `${chapterLabel(p.expected)} · ${p.expected.title}`))
       : null);
+}
+
+const WEEKDAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+
+/** Sunday..Saturday squares for the current week, brighter = more answers. */
+function weekStrip() {
+  const today = todayKey();
+  const start = startOfWeek(today);
+  const byDay = new Map(store.days.map((d) => [d.day, d]));
+  return h('div', { class: 'week-strip' }, WEEKDAYS.map((label, i) => {
+    const key = addDays(start, i);
+    const d = byDay.get(key);
+    const n = d ? d.correct + d.wrong : 0;
+    let lvl = 0;
+    if (n > 0) lvl = n >= 12 ? 4 : n >= 7 ? 3 : n >= 3 ? 2 : 1;
+    const cls = ['week-day', `hm-l${lvl}`, key === today ? 'is-today' : '', key > today ? 'is-future' : ''].filter(Boolean).join(' ');
+    return h('div', { class: 'week-col' },
+      h('span', { class: cls, title: `${label} · ${n} תשובות` }),
+      h('span', { class: 'week-label' }, label));
+  }));
+}
+
+/** The big "continue" card: where you are, how far in, how much XP is left there. */
+function continueCard(target) {
+  if (!target) return null;
+  const parsed = store.content?.get(target.id);
+  const questions = parsed?.questions || [];
+  let solved = 0;
+  let xpLeft = 0;
+  for (const q of questions) {
+    const row = store.questions.get(q.id);
+    if (questionStatus(row) === 'solved') solved += 1;
+    if (!row?.first_solved_at) xpLeft += XP_RULES.question[q.type] ?? XP_RULES.questionFallback;
+  }
+  if (target.tag !== 'reference' && store.chapters.get(target.id)?.status !== 'completed') xpLeft += XP_RULES.chapter;
+  const course = getCourse(target.courseId);
+  const pct = questions.length ? (100 * solved) / questions.length : 0;
+  return h('section', { class: 'dash-continue', 'data-track': target.courseId, 'aria-label': 'המשך מאיפה שעצרת' },
+    h('div', { class: 'dash-continue-body' },
+      h('p', { class: 'pixel-kicker', dir: 'ltr' },
+        [course?.code, target.id.toUpperCase(), target.pages && `PP. ${target.pages[0]}–${target.pages[1]}`].filter(Boolean).join(' · ')),
+      h('h2', { class: 'dash-continue-title' }, `${chapterLabel(target)}: ${target.title}`),
+      h('div', { class: 'dash-continue-progress' },
+        progressBar(pct, { label: `שאלות שנפתרו ב${chapterLabel(target)}` }),
+        h('span', questions.length
+          ? `${solved} מתוך ${questions.length} שאלות · עוד ${xpLeft} XP בפרק`
+          : 'עוד אין שאלות בפרק הזה'))),
+    h('a', { class: 'btn btn-primary btn-lg', href: `#/chapter/${target.id}` }, 'המשך לתרגל ◂'));
+}
+
+function numberStat(value, label, tone = '') {
+  return h('div', { class: `stat ${tone}`.trim() },
+    h('span', { class: 'stat-value', dir: 'ltr' }, value),
+    h('span', { class: 'stat-label' }, label));
 }
 
 function logPanel() {
@@ -83,7 +130,7 @@ function logPanel() {
 function coursesPanel(content) {
   return COURSES.map((course) => {
     const cp = courseProgress(course, store.chapters, store.questions, content);
-    return h('a', { class: 'track', href: `#/course/${course.id}` },
+    return h('a', { class: 'track', href: `#/course/${course.id}`, 'data-track': course.id },
       h('div', { class: 'track-top' },
         h('span', { class: 'track-code', dir: 'ltr' }, course.code),
         h('strong', { class: 'track-title' }, course.title),
@@ -111,47 +158,37 @@ export function render() {
     const xp = store.content ? computeXp(store) : null;
 
     mount(el,
-      h('header', { class: 'page-head' },
-        h('div', null,
-          h('h1', { class: 'page-title' }, h('span', { class: 'page-prompt', dir: 'ltr', 'aria-hidden': 'true' }, '>'), `שלום, ${p?.display_name || p?.username || ''}`),
+      h('header', { class: 'dash-head' },
+        h('div', { class: 'dash-hello' },
+          h('h1', { class: 'page-title' }, `שלום, ${p?.display_name || p?.username || ''}`),
           h('p', { class: 'page-sub' }, formatLongDate(), ' · ',
-            streak.activeToday ? 'כבר תרגלת היום ✓' : (streak.current ? 'תרגל היום כדי לשמור על הרצף' : 'יום טוב להתחיל רצף'))),
-        target ? h('a', { class: 'btn btn-primary', href: `#/chapter/${target.id}` }, `המשך: ${chapterLabel(target)} ◂`) : null),
+            streak.activeToday
+              ? h('span', { class: 'tone-ok' }, '✓ כבר תרגלת היום')
+              : (streak.current ? 'תרגל היום כדי לשמור על הרצף' : 'יום טוב להתחיל רצף'))),
+        h('div', { class: 'stats' },
+          numberStat(String(streak.current).padStart(2, '0'), `ימי רצף · שיא ${streak.best}`, streak.current ? 'stat-hot' : ''),
+          numberStat(totalQuestions == null ? String(totals.solved) : `${totals.solved}/${totalQuestions}`, 'שאלות נפתרו'),
+          numberStat(String(totals.review), 'לחזרה', totals.review ? 'stat-warn' : ''),
+          numberStat(`${overall.pct}%`, `התקדמות · ${overall.done}/${overall.total} פרקים`, 'stat-accent'))),
 
-      h('div', { class: 'stats' },
-        statCard({
-          label: 'התקדמות כוללת', icon: '[%]', value: `${overall.pct}%`,
-          sub: h('span', { dir: 'ltr', class: 'mono' }, `${asciiBar(overall.pct, 14)} ${overall.done}/${overall.total}`),
-        }),
-        statCard({
-          label: 'שאלות שנפתרו', icon: '[✓]', value: totalQuestions == null ? String(totals.solved) : `${totals.solved}/${totalQuestions}`,
-          sub: `${totals.attempted} שאלות נוסו`,
-        }),
-        statCard({
-          label: 'רצף ימים', icon: '[▲]', value: String(streak.current),
-          sub: `שיא: ${streak.best} ימים`, tone: streak.current ? 'stat-hot' : '',
-        }),
-        statCard({
-          label: 'לחזרה', icon: '[⚑]', value: String(totals.review),
-          sub: h('a', { href: '#/review' }, `${totals.flagged} מסומנות · ${totals.mistakes} טעויות`),
-        })),
+      continueCard(target),
 
-      h('div', { class: 'dash-cols' },
-        h('div', { class: 'dash-main' },
-          panel({ title: 'מסלולים', icon: '>_' }, h('div', { class: 'tracks' }, coursesPanel(content))),
-          panel({ title: 'פעילות ב-30 השבועות האחרונים', icon: '▦' }, heatmap(store.days, { weeks: 30 }))),
-        h('aside', { class: 'dash-side' },
-          xp ? panel({ title: 'דרגה ו-XP', icon: '★', className: 'panel-xp' }, levelSummary(xp), xpBreakdown(xp)) : null,
-          panel({ title: 'משימות השבוע', icon: '!', actions: h('span', { class: 'panel-note' }, 'מתאפס ביום ראשון') },
-            questList(weeklyQuests(store.days))),
-          panel({ title: 'השבוע במספרים', icon: '#' },
-            h('div', { class: 'minis' },
-              h('div', { class: 'mini' }, h('span', { class: 'mini-value' }, String(week.answers)), h('span', { class: 'mini-label' }, 'תשובות')),
-              h('div', { class: 'mini' }, h('span', { class: 'mini-value' }, week.accuracy == null ? '–' : `${week.accuracy}%`), h('span', { class: 'mini-label' }, 'דיוק')),
-              h('div', { class: 'mini' }, h('span', { class: 'mini-value' }, `${week.activeDays}/7`), h('span', { class: 'mini-label' }, 'ימים פעילים')),
-              h('div', { class: 'mini' }, h('span', { class: 'mini-value' }, String(week.chaptersCompleted)), h('span', { class: 'mini-label' }, 'פרקים הושלמו')))),
-          panel({ title: 'קצב התוכנית', icon: '⏱' }, paceLine('net'), paceLine('asm')),
-          panel({ title: 'יומן', icon: '$', className: 'panel-log' }, logPanel()))));
+      h('div', { class: 'dash-grid' },
+        xp ? panel({ title: 'דרגה ו-XP', icon: 'LV', className: 'panel-xp' }, levelSummary(xp), xpBreakdown(xp)) : null,
+        panel({ title: 'משימות השבוע', icon: '!', className: 'panel-quests', actions: h('span', { class: 'panel-note' }, 'מתאפס ביום ראשון') },
+          questList(weeklyQuests(store.days))),
+        panel({ title: 'מסלולים', icon: '>_' }, h('div', { class: 'tracks' }, coursesPanel(content))),
+        panel({ title: 'השבוע', icon: '#' },
+          weekStrip(),
+          h('p', { class: 'week-sum' },
+            `${week.answers} תשובות`,
+            week.accuracy == null ? '' : ` · ${week.accuracy}% דיוק`,
+            ` · ${week.activeDays}/7 ימים פעילים`,
+            week.chaptersCompleted ? ` · ${week.chaptersCompleted} פרקים הושלמו` : ''),
+          paceLine('net'), paceLine('asm'))),
+
+      panel({ title: 'פעילות ב-30 השבועות האחרונים', icon: '▦' }, heatmap(store.days, { weeks: 30 })),
+      panel({ title: 'יומן', icon: '$', className: 'panel-log' }, logPanel()));
   }
 
   draw();

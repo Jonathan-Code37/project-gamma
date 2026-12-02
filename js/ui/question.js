@@ -13,6 +13,7 @@ import { store, recordAnswer, setFlag } from '../state.js';
 import { questionStatus } from '../data/stats.js';
 import { toUserMessage } from '../data/errors.js';
 import { getChapter, chapterLabel } from '../content/catalog-index.js';
+import { XP_RULES } from '../data/xp.js';
 
 const TYPE_LABEL = { mcq: 'אמריקאית', theory: 'תיאורטית', code: 'תרגיל קוד' };
 const LEVEL_LABEL = { 1: 'קל', 2: 'בינוני', 3: 'קשה' };
@@ -32,6 +33,8 @@ export function questionCard(q, { showChapter = false } = {}) {
   // ---- header -------------------------------------------------------
   const statusEl = h('span', { class: 'q-status' });
   const attemptsEl = h('span', { class: 'q-attempts', dir: 'ltr' });
+  const reward = XP_RULES.question[q.type] ?? XP_RULES.questionFallback;
+  const xpEl = h('span', { class: 'q-xp', dir: 'ltr' });
   const flagBtn = h('button', { type: 'button', class: 'q-flag', 'aria-pressed': 'false' });
 
   function renderStatus() {
@@ -41,6 +44,10 @@ export function questionCard(q, { showChapter = false } = {}) {
     statusEl.textContent = STATUS_LABEL[st];
     attemptsEl.textContent = r?.attempts ? `${r.attempts}×` : '';
     attemptsEl.title = r?.attempts ? `ניסיונות: ${r.attempts} (נכון ${r.correct_count}, שגוי ${r.wrong_count})` : '';
+    const earned = Boolean(r?.first_solved_at);
+    xpEl.textContent = earned ? `✓ ${reward} XP` : `+${reward} XP`;
+    xpEl.classList.toggle('is-earned', earned);
+    xpEl.title = earned ? 'ה-XP של השאלה הזו כבר אצלך' : `פתרון ראשון של השאלה שווה ${reward} XP`;
     const flagged = Boolean(r?.flagged);
     flagBtn.setAttribute('aria-pressed', String(flagged));
     flagBtn.textContent = flagged ? '⚑ מסומנת לחזרה' : '⚐ סמן לחזרה';
@@ -69,6 +76,7 @@ export function questionCard(q, { showChapter = false } = {}) {
     levelDots(q.level),
     q.sample ? h('span', { class: 'q-sample', title: 'שאלה לדוגמה: תוחלף בתוכן אמיתי' }, 'דוגמה') : null,
     h('span', { class: 'q-spacer' }),
+    xpEl,
     attemptsEl,
     statusEl,
     flagBtn));

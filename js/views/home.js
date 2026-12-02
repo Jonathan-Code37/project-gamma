@@ -1,7 +1,8 @@
 /**
- * Main menu: the game-style title screen. Big pixel title + mascot, the
- * auth/session card in the top-right corner, and a keyboard-driven menu
- * (↑/↓, Enter, number keys).
+ * Main menu: the arcade title screen (design E). Pixel title + mascot, a
+ * keyboard-driven menu (↑/↓, Enter, number keys) and "PRESS ENTER". Signed in,
+ * the HUD in the title bar carries the player card, so the menu stands alone
+ * under a rank line; signed out, the login card sits in the top-right corner.
  */
 import { h } from '../ui/dom.js';
 import { pixelWord, mascot } from '../ui/pixel.js';
@@ -9,28 +10,24 @@ import { authCard, focusLogin } from '../ui/auth-card.js';
 import { log } from '../ui/bus.js';
 import { store, isSignedIn, signOut, subscribe } from '../state.js';
 import { continueTarget, questionTotals } from '../data/stats.js';
+import { computeXp } from '../data/xp.js';
 import { chapterLabel } from '../content/catalog-index.js';
-import { branchTag } from '../ui/widgets.js';
 
-function hero(signedIn) {
-  const name = store.profile?.username || '';
+function hero() {
   return h('div', { class: 'hero' },
-    h('div', { class: 'hero-frame brackets' },
-      h('p', { class: 'hero-kicker', dir: 'ltr' }, signedIn ? `Welcome back, ${name}` : 'Welcome to'),
-      h('div', { class: 'hero-art', dir: 'ltr' },
-        h('div', { class: 'hero-words' },
-          pixelWord('PROJECT', { className: 'px-small', label: 'Project' }),
-          pixelWord('GAMMA', { className: 'px-big', label: 'Gamma' })),
-        mascot({ className: 'hero-bot' })),
-      h('p', { class: 'hero-sub', dir: 'ltr' }, 'networks · assembly · command-line learning portal')),
-    h('p', { class: 'hero-intro' },
-      'פורטל התרגול שלך לרשתות ולאסמבלי: שאלות, תרגילי קוד ופתרונות שנפתחים רק כשאתה מבקש. הקלד ',
-      h('kbd', { dir: 'ltr' }, 'help'), ' בשורת הפקודה למטה, או ', h('kbd', { dir: 'ltr' }, '/'), ' כדי להגיע אליה.'),
-    h('div', { class: 'hero-meta', dir: 'ltr' },
-      h('p', { class: 'hero-session' },
-        h('span', { class: `dot ${signedIn ? 'dot-ok' : 'dot-off'}` }),
-        signedIn ? ['Logged in as user: ', h('strong', name)] : 'Not logged in'),
-      h('p', { class: 'hero-path' }, h('strong', '~/gamma'), ' ', branchTag())));
+    h('div', { class: 'hero-art', dir: 'ltr' },
+      h('div', { class: 'hero-words' },
+        pixelWord('PROJECT', { className: 'px-small', label: 'Project' }),
+        pixelWord('GAMMA', { className: 'px-big', label: 'Gamma' })),
+      mascot({ className: 'hero-bot' })));
+}
+
+function rankLine() {
+  if (!store.content) return h('p', { class: 'home-rank' });
+  const l = computeXp(store).level;
+  return h('p', { class: 'home-rank' },
+    `דרגה ${l.level} · `, h('b', l.name),
+    l.next ? ` · עוד ${l.toNext} XP לדרגה ${l.next.level}: ${l.next.name}` : ' · הדרגה הגבוהה ביותר');
 }
 
 function menuItems(signedIn, toggleAbout) {
@@ -43,9 +40,9 @@ function menuItems(signedIn, toggleAbout) {
         hint: target ? `${chapterLabel(target)} · ${target.title}` : 'בחר פרק',
         href: target ? `#/chapter/${target.id}` : '#/courses',
       },
-      { label: 'דאשבורד', hint: 'התקדמות, רצף וסטטיסטיקות', href: '#/dashboard' },
+      { label: 'דאשבורד', hint: 'התקדמות, XP ומשימות', href: '#/dashboard' },
       { label: 'קורסים', hint: 'רשתות א׳ · רשתות ב׳ · אסמבלי', href: '#/courses' },
-      { label: 'חזרה', hint: `${t.flagged} מסומנות · ${t.mistakes} טעויות פתוחות`, href: '#/review' },
+      { label: 'חזרה', hint: t.review ? `${t.review} שאלות מחכות לך` : 'אין מה לחזור עליו', href: '#/review' },
       { label: 'הגדרות', hint: 'פרופיל ותוכנית', href: '#/settings' },
       {
         label: 'התנתקות',
@@ -71,7 +68,7 @@ export function render() {
   const signedIn = isSignedIn();
   const about = h('div', { class: 'about', hidden: true },
     h('p', 'Project Gamma הוא פורטל לימוד פרטי לי ולכמה חברים: רשתות מחשבים לפי הספר "רשתות מחשבים" (המרכז לחינוך סייבר), ואסמבלי x86/x64 ב-MASM. ‏7 חודשים, 5 שעות בשבוע.'),
-    h('p', 'בכל פרק יש שאלות אמריקאיות, שאלות תיאורטיות ותרגילי קוד. הפתרון וההסבר נפתחים רק כשמבקשים. ההתקדמות, הטעויות והרצף נשמרים לכל משתמש בנפרד. אין כאן עוזר AI: הכל כתוב מראש.'));
+    h('p', 'בכל פרק יש שאלות אמריקאיות, שאלות תיאורטיות ותרגילי קוד. הפתרון וההסבר נפתחים רק כשמבקשים. ההתקדמות, הטעויות, הרצף וה-XP נשמרים לכל משתמש בנפרד. אין כאן עוזר AI: הכל כתוב מראש.'));
   const toggleAbout = () => {
     about.hidden = !about.hidden;
   };
@@ -106,14 +103,18 @@ export function render() {
 
   const menu = h('nav', { class: 'menu', 'aria-label': 'תפריט ראשי' },
     h('ul', { class: 'menu-list' }, nodes.map((n) => h('li', n))),
+    h('p', { class: 'press-start', dir: 'ltr', 'aria-hidden': 'true' }, signedIn ? 'PRESS ENTER' : 'PRESS START'),
     h('p', { class: 'menu-help' },
-      h('kbd', '↑'), h('kbd', '↓'), ' בחירה · ', h('kbd', 'Enter'), ' אישור · ', h('kbd', `1–${nodes.length}`), ' קיצור'));
+      h('kbd', '↑'), h('kbd', '↓'), ' בחירה · ', h('kbd', 'Enter'), ' אישור · ', h('kbd', `1–${nodes.length}`), ' קיצור · ',
+      h('kbd', '/'), ' שורת פקודה'));
 
   const cardSlot = h('div', { class: 'home-card' });
-  const renderCard = () => {
-    cardSlot.replaceChildren(authCard());
+  const rankSlot = h('div', { class: 'home-rank-slot' });
+  const renderSide = () => {
+    if (signedIn) rankSlot.replaceChildren(rankLine());
+    else cardSlot.replaceChildren(authCard());
   };
-  renderCard();
+  renderSide();
 
   const onKey = (e) => {
     const t = e.target;
@@ -142,12 +143,17 @@ export function render() {
   window.addEventListener('gamma:focus-login', onFocusLogin);
 
   const unsubscribe = subscribe((type) => {
-    if (type === 'activity' || type === 'progress' || type === 'profile') renderCard();
+    if (type === 'activity' || type === 'progress' || type === 'profile') renderSide();
   });
 
-  const el = h('div', { class: `home${signedIn ? ' is-signed-in' : ''}` },
-    cardSlot,
-    h('div', { class: 'home-main' }, hero(signedIn), menu, about));
+  const main = h('div', { class: 'home-main' },
+    signedIn ? rankSlot : null,
+    hero(),
+    signedIn ? null : h('p', { class: 'hero-intro' },
+      'פורטל התרגול שלך לרשתות ולאסמבלי: שאלות, תרגילי קוד ופתרונות שנפתחים רק כשאתה מבקש.'),
+    menu,
+    about);
+  const el = h('div', { class: `home${signedIn ? ' is-signed-in' : ''}` }, signedIn ? null : cardSlot, main);
 
   return {
     el,

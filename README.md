@@ -102,7 +102,7 @@ node tools/check.mjs
 
 ```
 index.html            נקודת הכניסה (CSP בתוך meta)
-css/                  tokens · base · components · screens
+css/                  tokens · base · components · screens · arcade (שכבת העיצוב, נטענת אחרונה)
 js/                   main · router · state · config
   data/               supabase-backend · local-backend · stats · errors
   content/            parse (משותף לדפדפן ול-Node) · loader · catalog-index
@@ -112,7 +112,7 @@ content/              catalog.js + net-a/ net-b/ asm/
 supabase/schema.sql   טבלאות, RLS, פונקציות, טריגרים
 tools/                check.mjs · serve.mjs
 docs/                 ARCHITECTURE.md · CONTENT-GUIDE.md
-vendor/               supabase-js 2.120.0 · גופני IBM Plex
+vendor/               supabase-js 2.120.0 · גופני IBM Plex · Press Start 2P
 ```
 
 הסבר מלא על הארכיטקטורה והאבטחה: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -122,4 +122,5 @@ vendor/               supabase-js 2.120.0 · גופני IBM Plex
 - הקוד והשאלות: של Project Gamma.
 - `vendor/supabase.js`: ‏MIT (ראה `vendor/supabase-js.LICENSE.txt`).
 - גופני IBM Plex: ‏SIL Open Font License 1.1 (ראה `vendor/fonts/OFL-IBM-Plex.txt`).
+- גופן Press Start 2P ‏(5.3.0, ‏@fontsource): ‏SIL Open Font License 1.1 (ראה `vendor/fonts/OFL-Press-Start-2P.txt`).
 - הספר "רשתות מחשבים" שייך למרכז לחינוך סייבר. **הוא לא נמצא בריפו**, ונלקחו ממנו רק שמות פרקים ונושאים.

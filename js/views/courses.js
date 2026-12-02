@@ -25,7 +25,7 @@ export function renderCourses() {
       h('div', { class: 'course-grid' }, COURSES.map((course) => {
         const cp = courseProgress(course, store.chapters, store.questions, content);
         const weeks = course.chapters.reduce((n, c) => n + (c.weeks || 0), 0);
-        return h('a', { class: 'course-card', href: `#/course/${course.id}` },
+        return h('a', { class: 'course-card', href: `#/course/${course.id}`, 'data-track': course.id },
           h('div', { class: 'course-card-top', dir: 'ltr' },
             h('span', { class: 'course-code' }, course.code),
             h('span', { class: 'course-id' }, `cd ${course.id}`)),
@@ -74,7 +74,7 @@ function chapterRow(ch, content) {
 export function renderCourse({ id }) {
   const course = getCourse(id);
   if (!course) return null;
-  const el = h('div', { class: 'course' });
+  const el = h('div', { class: 'course', 'data-track': id });
   let content = null;
   let introText = null;
   let introError = null;

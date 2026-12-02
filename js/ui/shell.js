@@ -9,6 +9,7 @@ import { log } from './bus.js';
 import { store, isSignedIn, signOut, subscribe } from '../state.js';
 import { computeStreak, questionTotals } from '../data/stats.js';
 import { computeXp } from '../data/xp.js';
+import { segBar } from './xp-widgets.js';
 import { branchTag } from './widgets.js';
 
 const TABS = [
@@ -20,13 +21,10 @@ const TABS = [
 ];
 
 export function createShell(root) {
+  // Arcade HUD: player, level + XP, streak, backend status. Pixel font, LTR.
   const status = h('span', { class: 'win-status', dir: 'ltr' });
-  const titlebar = h('div', { class: 'win-titlebar' },
-    h('span', { class: 'win-brand', dir: 'ltr' },
-      h('span', { class: 'win-logo', 'aria-hidden': 'true' }, 'γ'),
-      'project-gamma',
-      h('span', { class: 'win-dim' }, ' — terminal')),
-    status);
+  const hud = h('div', { class: 'hud', dir: 'ltr' });
+  const titlebar = h('div', { class: 'win-titlebar', dir: 'ltr' }, hud, status);
   const userSlot = h('div', { class: 'topbar-user' });
   const tabsEl = h('nav', { class: 'topbar-tabs', 'aria-label': 'ניווט ראשי' });
   const pathEl = h('div', { class: 'topbar-path', dir: 'ltr' });
@@ -45,6 +43,32 @@ export function createShell(root) {
       h('span', { class: `dot ${kind === 'supabase' ? 'dot-ok' : 'dot-warn'}` }),
       kind === 'supabase' ? 'supabase' : (kind === 'local' ? 'local demo' : 'booting'));
     status.title = kind === 'local' ? 'מצב הדגמה: ההתקדמות נשמרת רק בדפדפן הזה' : 'מחובר ל-Supabase';
+  }
+
+  function drawHud() {
+    if (!isSignedIn()) {
+      hud.replaceChildren(
+        h('span', { class: 'hud-1up hud-guest' }, '1UP GUEST'),
+        h('span', { class: 'hud-coin' }, 'INSERT COIN'));
+      return;
+    }
+    const p = store.profile;
+    const streak = computeStreak(store.days);
+    const parts = [h('span', { class: 'hud-1up' }, `1UP ${(p?.username || '').toUpperCase()}`)];
+    if (store.content) {
+      const xp = computeXp(store);
+      const l = xp.level;
+      parts.push(h('span', {
+        class: 'hud-xp',
+        title: `דרגה ${l.level}: ${l.name} · ${xp.total} XP`,
+      },
+      h('span', { class: 'hud-lv' }, `LV ${l.level}`),
+      segBar(l.pct, { segments: 10, label: `XP לדרגה ${l.next ? l.next.level : l.level}`, className: 'hud-seg' }),
+      h('span', { class: 'hud-xp-num' }, l.next ? `${xp.total}/${l.next.min} XP` : `${xp.total} XP`)));
+    }
+    parts.push(h('span', { class: 'hud-streak', title: `רצף ${streak.current} ימים, שיא ${streak.best}` },
+      `STREAK ${String(streak.current).padStart(2, '0')}`));
+    hud.replaceChildren(...parts);
   }
 
   function drawTabs() {
@@ -68,7 +92,6 @@ export function createShell(root) {
     }
     const p = store.profile;
     const name = p?.display_name || p?.username || '?';
-    const streak = computeStreak(store.days);
     const logoutBtn = h('button', { type: 'button', class: 'user-menu-item' }, 'התנתקות');
     logoutBtn.addEventListener('click', async () => {
       await signOut();
@@ -78,21 +101,11 @@ export function createShell(root) {
     userSlot.replaceChildren(h('details', { class: 'user-menu' },
       h('summary', { class: 'user-chip', 'aria-label': `החשבון של ${name}` },
         h('span', { class: 'avatar avatar-sm', 'aria-hidden': 'true' }, (p?.username || name)[0]?.toUpperCase() || '?'),
-        h('span', { class: 'user-chip-name', dir: 'ltr' }, p?.username || ''),
-        store.content ? levelChip() : null,
-        h('span', { class: 'user-chip-streak', title: 'רצף ימים', dir: 'ltr' }, `▲${streak.current}`)),
+        h('span', { class: 'user-chip-name', dir: 'ltr' }, p?.username || '')),
       h('div', { class: 'user-menu-pop' },
         h('p', { class: 'user-menu-who', dir: 'ltr' }, h('span', { class: 'dot dot-ok' }), 'Logged in as user: ', h('b', p?.username || '')),
         h('a', { class: 'user-menu-item', href: '#/settings' }, 'הגדרות'),
         logoutBtn)));
-  }
-
-  function levelChip() {
-    const { level, total } = computeXp(store);
-    return h('span', {
-      class: 'user-chip-level', dir: 'ltr',
-      title: `דרגה ${level.level}: ${level.name} · ${total} XP`,
-    }, `LV${level.level}`);
   }
 
   function drawPath() {
@@ -108,6 +121,7 @@ export function createShell(root) {
 
   subscribe((type) => {
     if (['auth', 'data', 'profile', 'progress', 'activity'].includes(type)) {
+      drawHud();
       drawTabs();
       drawUser();
       drawPath();
@@ -124,6 +138,7 @@ export function createShell(root) {
       document.title = next.title ? `${next.title} · Project Gamma` : 'Project Gamma';
       win.dataset.section = section;
       drawStatus();
+      drawHud();
       drawTabs();
       drawUser();
       drawPath();
