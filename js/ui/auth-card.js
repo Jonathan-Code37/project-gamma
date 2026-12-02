@@ -6,7 +6,7 @@
 import { h, s, mount, uniqueId } from './dom.js';
 import { log } from './bus.js';
 import { store, isSignedIn, signOut } from '../state.js';
-import { toUserMessage } from '../data/errors.js';
+import { toUserMessage, passwordProblem, PASSWORD_HINT } from '../data/errors.js';
 import { MIN_PASSWORD } from '../config.js';
 import { computeStreak, questionTotals, overallProgress } from '../data/stats.js';
 import { progressBar } from './widgets.js';
@@ -119,7 +119,7 @@ function signupForm() {
   const email = field({ label: 'אימייל', type: 'email', name: 'email', autocomplete: 'email', placeholder: 'name@example.com', dir: 'ltr' });
   const pw = field({
     label: 'סיסמה', type: 'password', name: 'new-password', autocomplete: 'new-password', placeholder: `לפחות ${MIN_PASSWORD} תווים`,
-    dir: 'ltr', minlength: String(MIN_PASSWORD),
+    dir: 'ltr', minlength: String(MIN_PASSWORD), hint: PASSWORD_HINT,
   });
   const msg = formMessage();
   const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'יצירת משתמש ◂');
@@ -131,7 +131,8 @@ function signupForm() {
     const e = email.input.value.trim();
     if (!USERNAME_RE.test(username)) return msg.error('שם משתמש: 3–20 תווים, אותיות באנגלית קטנות, ספרות או _.');
     if (!EMAIL_RE.test(e)) return msg.error('כתובת המייל לא תקינה.');
-    if (pw.input.value.length < MIN_PASSWORD) return msg.error(`הסיסמה צריכה לפחות ${MIN_PASSWORD} תווים.`);
+    const pwProblem = passwordProblem(pw.input.value);
+    if (pwProblem) return msg.error(pwProblem);
     const { needsConfirmation } = await store.backend.signUp({ email: e, password: pw.input.value, username });
     if (needsConfirmation) {
       msg.note('נשלח מייל אישור. לחץ על הקישור שבו ואז התחבר.');

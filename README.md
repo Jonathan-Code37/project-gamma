@@ -47,7 +47,7 @@ node tools/check.mjs
    אל תכתוב מיילים אמיתיים בתוך `schema.sql`: הריפו ציבורי.
 4. **Authentication → Providers → Email:**
    - כבה את **Confirm email**. שירות המייל המובנה של Supabase שולח רק לחברי הצוות של הפרויקט, ולכן חברים לא יקבלו מייל אישור. ההגנה על ההרשמה היא רשימת המורשים.
-   - קבע אורך סיסמה מינימלי של 8.
+   - קבע אורך סיסמה מינימלי של 8, וב-**Password Requirements** בחר **Letters and digits** (האתר בודק את אותו כלל לפני השליחה).
 5. **Authentication → URL Configuration:**
    - Site URL: `https://jonathan-code37.github.io/project-gamma/`
    - Redirect URLs: `http://localhost:8081/**` וגם `https://jonathan-code37.github.io/project-gamma/**`
@@ -55,6 +55,8 @@ node tools/check.mjs
    **לעולם לא** את ה-`service_role` / `secret`: הוא עוקף את כל ההגנות. ‏`tools/check.mjs` עוצר אם הוא מופיע שם.
 7. ב-`index.html`, בתוך ה-CSP, ב-`connect-src` צריכה להופיע הכתובת המדויקת של הפרויקט (למשל `https://abcdxyz.supabase.co`), אותה כתובת כמו ב-`js/config.js`. אם מחליפים פרויקט, מחליפים בשני המקומות.
 8. בדיקה: הירשם מהאתר עם מייל מהרשימה. מייל שלא ברשימה יקבל "המייל הזה לא ברשימת המורשים".
+
+**החשבון שלך ב-Supabase וב-GitHub** הוא המפתח הראשי: מי שנכנס אליו עוקף את כל ההגנות. הפעל בשניהם אימות דו-שלבי (MFA).
 
 **איפוס סיסמה** עובד דרך מייל. בלי שרת מייל משלך (Custom SMTP), Supabase שולח רק לחברי הצוות של הפרויקט. אם חבר שוכח סיסמה, אפשר לאפס לו ידנית ב-Authentication → Users.
 

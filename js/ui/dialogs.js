@@ -4,7 +4,7 @@
 import { h } from './dom.js';
 import { log } from './bus.js';
 import { store } from '../state.js';
-import { toUserMessage } from '../data/errors.js';
+import { toUserMessage, passwordProblem, PASSWORD_HINT } from '../data/errors.js';
 import { MIN_PASSWORD } from '../config.js';
 
 /** Shown after the user opens a password-reset link from the email. */
@@ -16,7 +16,8 @@ export function openRecoveryDialog() {
   const submit = h('button', { type: 'submit', class: 'btn btn-primary' }, 'שמירת סיסמה');
   const cancel = h('button', { type: 'button', class: 'btn btn-ghost' }, 'אחר כך');
   const form = h('form', { class: 'auth-form', method: 'dialog', novalidate: true },
-    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'rec-pw' }, `סיסמה חדשה (לפחות ${MIN_PASSWORD} תווים)`), pw),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'rec-pw' }, 'סיסמה חדשה'), pw,
+      h('span', { class: 'field-hint' }, PASSWORD_HINT)),
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'rec-pw2' }, 'שוב, לאימות'), pw2),
     msg,
     h('div', { class: 'dlg-actions' }, submit, cancel));
@@ -33,7 +34,8 @@ export function openRecoveryDialog() {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (pw.value.length < MIN_PASSWORD) return fail(`צריך לפחות ${MIN_PASSWORD} תווים.`);
+    const pwProblem = passwordProblem(pw.value);
+    if (pwProblem) return fail(pwProblem);
     if (pw.value !== pw2.value) return fail('שתי הסיסמאות לא זהות.');
     submit.disabled = true;
     try {

@@ -7,8 +7,11 @@
   CSP lives here because GitHub Pages can't send headers. No inline scripts or
   styles anywhere, so no 'unsafe-inline'. connect-src pins network traffic to
   this site + this project's Supabase host only (see README).
+  Trusted Types with no policies: the browser itself refuses every HTML/script
+  sink (innerHTML, insertAdjacentHTML, eval-like calls), so DOM-based XSS can't
+  happen even if a future change forgets the "never innerHTML" rule.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://dbljjknjslnqcmmlpeso.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://dbljjknjslnqcmmlpeso.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0d0a13">

@@ -128,6 +128,14 @@ for (const m of html.matchAll(/(?:href|src)="([^"#:]+)"/g)) {
 const csp = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i)?.[1];
 if (!csp) error('index.html', 'חסר CSP');
 else if (/unsafe-inline|unsafe-eval/.test(csp)) error('index.html', 'ה-CSP מכיל unsafe-inline/unsafe-eval');
+if (csp && !/require-trusted-types-for 'script'/.test(csp)) error('index.html', "ה-CSP חייב לכלול require-trusted-types-for 'script'");
+// Same rule in code: these sinks would throw under Trusted Types anyway, fail early here.
+for (const f of (await walk(path.join(ROOT, 'js'))).filter((x) => x.endsWith('.js'))) {
+  const src = await readFile(f, 'utf8');
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const sink = code.match(/\.(innerHTML|outerHTML|insertAdjacentHTML)\b|document\.write|\beval\(|new Function\(/);
+  if (sink) error(rel(f), `שימוש ב-${sink[0]}: אסור (Trusted Types יחסום אותו). בונים DOM רק עם h()/textContent`);
+}
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) error('index.html', 'סקריפט inline (ה-CSP יחסום אותו)');
 if (/\sstyle="/i.test(html)) error('index.html', 'style="" inline (ה-CSP יחסום אותו)');
 

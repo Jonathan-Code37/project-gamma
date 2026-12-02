@@ -57,8 +57,12 @@ index.html
 - `allowed_emails`: יש RLS ואין מדיניות ואין הרשאות, אז אין אליה גישה דרך ה-API.
 - כל טבלה עם RLS מקבלת גם `grant`/`revoke` מפורש. RLS בלי grant נותן "permission denied", ו-grant בלי RLS נותן דליפה.
 - **CSP** ב-`<meta>` (‏GitHub Pages לא שולח headers): ‏`script-src 'self'`, ‏`style-src 'self'`, ו-`connect-src` נעול לאתר ול-Supabase. שינויי סגנון מקוד נעשים רק דרך CSSOM (`el.style.setProperty`), שה-CSP מתיר.
+- **Trusted Types** (‏`require-trusted-types-for 'script'; trusted-types 'none'`): הדפדפן עצמו זורק שגיאה על `innerHTML`, ‏`insertAdjacentHTML`, ‏`eval` וכדומה. גם אם שינוי עתידי ישכח את הכלל "בלי innerHTML", זה לא יעבוד במקום להיות פרצה.
 - `frame-ancestors` לא עובד ב-meta, ולכן `main.js` מסרב לרוץ בתוך iframe.
-- `tools/check.mjs` נכשל אם יש ב-`js/config.js` מפתח `service_role`/`secret`.
+- **אובייקטים עתידיים נעולים:** ‏`alter default privileges` מבטל את ה-EXECUTE האוטומטי ל-PUBLIC ואת ההרשאות האוטומטיות של Supabase ל-`anon`/`authenticated`. פונקציה או טבלה חדשה לא נגישות מהדפדפן עד שנותנים להן הרשאה במפורש.
+- **מגבלה יומית:** ‏`private.enforce_daily_quota` עוצר אחרי 1500 פעולות ב-24 שעות למשתמש (קוד `54000`), כדי שסקריפט לא ימלא את 500MB של התוכנית החינמית. הסכמה `private` לא חשופה ב-API.
+- **סיסמאות:** לפחות 8 תווים עם אותיות וספרות, נאכף ב-Supabase Auth ונבדק גם בדפדפן (`passwordProblem` ב-`errors.js`).
+- `tools/check.mjs` נכשל אם יש ב-`js/config.js` מפתח `service_role`/`secret`, אם ה-CSP לא כולל את כתובת ה-Supabase מ-`config.js` או את Trusted Types, ואם יש בקוד `innerHTML` וחבריו.
 
 ## הגדרות שנקבעו
 

@@ -128,6 +128,44 @@ create policy "read own activity" on public.activity_events
 
 -- allowed_emails: RLS on, zero policies, zero grants = deny all through the API.
 
+-- Future objects start locked. Postgres grants EXECUTE on every new function to
+-- PUBLIC, and Supabase adds default grants to anon/authenticated in "public", so a
+-- function or table added later would be reachable from the browser before anyone
+-- wrote a revoke for it. These apply to objects created by the role running this
+-- file (postgres in the SQL Editor); existing objects keep their explicit grants.
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 2b. Private helpers. The "private" schema is not exposed by the Data API,
+--     and nobody but the owner can use it.
+-- ---------------------------------------------------------------------
+
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+-- Spam guard: at most 1500 logged actions per user in any 24 hours. A real study
+-- day is far below that; this only stops a script (or a stolen session) from
+-- filling the free 500 MB database. Counting stops at the limit (index scan).
+create or replace function private.enforce_daily_quota(p_uid uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (select count(*) from (
+        select 1 from public.activity_events e
+        where e.user_id = p_uid and e.at > now() - interval '24 hours'
+        limit 1500) recent) >= 1500 then
+    raise exception 'daily action limit reached' using errcode = '54000';
+  end if;
+end;
+$$;
+revoke execute on function private.enforce_daily_quota(uuid) from public, anon, authenticated;
+
 
 -- ---------------------------------------------------------------------
 -- 3. Write functions (the only way the app changes data)
@@ -154,6 +192,7 @@ begin
      or p_correct is null then
     raise exception 'invalid arguments' using errcode = '22023';
   end if;
+  perform private.enforce_daily_quota(v_uid);
 
   insert into public.question_progress as qp
     (user_id, question_id, attempts, correct_count, wrong_count,
@@ -210,6 +249,7 @@ begin
      or p_flagged is null then
     raise exception 'invalid arguments' using errcode = '22023';
   end if;
+  perform private.enforce_daily_quota(v_uid);
 
   insert into public.question_progress as qp (user_id, question_id, flagged, updated_at)
   values (v_uid, p_question_id, p_flagged, now())
@@ -247,6 +287,7 @@ begin
      or p_status not in ('not_started', 'in_progress', 'completed') then
     raise exception 'invalid arguments' using errcode = '22023';
   end if;
+  perform private.enforce_daily_quota(v_uid);
 
   select cp.status into v_prev
   from public.chapter_progress cp

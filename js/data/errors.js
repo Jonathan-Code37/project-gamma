@@ -16,6 +16,22 @@ export class AppError extends Error {
 
 const NETWORK = 'אין חיבור לשרת. בדוק את האינטרנט ונסה שוב.';
 
+/** Hint shown next to every new-password field. */
+export const PASSWORD_HINT = `לפחות ${MIN_PASSWORD} תווים, עם אותיות באנגלית וספרות`;
+const PW_LENGTH = `הסיסמה צריכה לפחות ${MIN_PASSWORD} תווים.`;
+const PW_CHARS = 'הסיסמה צריכה לכלול גם אותיות באנגלית וגם ספרות.';
+
+/**
+ * Same rule as Supabase Auth (min length + "Letters and digits"), checked in the
+ * browser first so the user gets the reason before a round trip. Returns the
+ * problem in Hebrew, or null when the password is acceptable.
+ */
+export function passwordProblem(pw) {
+  if (String(pw).length < MIN_PASSWORD) return PW_LENGTH;
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return PW_CHARS;
+  return null;
+}
+
 function isNetwork(error) {
   const msg = String(error?.message || '');
   return error instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed/i.test(msg);
@@ -44,7 +60,10 @@ export function mapAuthError(error) {
     return make('user_already_exists', 'כבר יש משתמש עם המייל הזה. נסה להתחבר.');
   }
   if (code === 'weak_password' || /password should|password is too/i.test(msg)) {
-    return make('weak_password', `הסיסמה חלשה מדי. צריך לפחות ${MIN_PASSWORD} תווים.`);
+    const reasons = Array.isArray(error?.reasons) ? error.reasons : [];
+    if (reasons.includes('pwned')) return make('weak_password', 'הסיסמה הזו הופיעה בדליפות מידע. בחר סיסמה אחרת.');
+    if (reasons.includes('characters') || /contain|character/i.test(msg)) return make('weak_password', PW_CHARS);
+    return make('weak_password', PW_LENGTH);
   }
   // The allowlist trigger in schema.sql. Current GoTrue passes the trigger's own
   // message through (500, code P0001, "...not on the allowlist"); older versions
@@ -75,6 +94,7 @@ export function mapDbError(error) {
 
   if (code === '23505') return make('username_taken', 'שם המשתמש הזה כבר תפוס.');
   if (code === '22023') return make('invalid', 'הנתונים לא תקינים.');
+  if (code === '54000') return make('daily_limit', 'הגעת למגבלת הפעולות היומית. ההתקדמות עד עכשיו שמורה. נסה שוב מחר.');
   if (code === '28000' || code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(msg)) {
     return make('session_expired', 'החיבור פג. התחבר מחדש.');
   }
