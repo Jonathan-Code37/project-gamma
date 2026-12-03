@@ -47,6 +47,7 @@ function menuItems(signedIn, toggleAbout) {
       { label: 'דאשבורד', hint: 'התקדמות, XP ומשימות', href: '#/dashboard' },
       { label: 'קורסים', hint: 'רשתות א׳ · רשתות ב׳ · אסמבלי', href: '#/courses' },
       { label: 'חזרה', hint: t.review ? `${t.review} שאלות מחכות לך` : 'אין מה לחזור עליו', href: '#/review' },
+      store.isAdmin ? { label: 'ניהול', hint: 'משתמשים והרשאות', href: '#/admin' } : null,
       { label: 'הגדרות', hint: 'פרופיל ותוכנית', href: '#/settings' },
       {
         label: 'התנתקות',
@@ -56,7 +57,7 @@ function menuItems(signedIn, toggleAbout) {
           log('ok', 'התנתקת');
         },
       },
-    ];
+    ].filter(Boolean);
   }
   const local = store.backend.kind === 'local';
   return [

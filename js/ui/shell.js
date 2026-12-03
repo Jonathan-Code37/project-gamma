@@ -75,7 +75,8 @@ export function createShell(root) {
     tabsEl.hidden = !isSignedIn();
     if (tabsEl.hidden) return;
     const t = questionTotals(store.questions);
-    tabsEl.replaceChildren(...TABS.map((tab) => h('a', {
+    const tabs = store.isAdmin ? [...TABS, { id: 'admin', href: '#/admin', label: 'ניהול' }] : TABS;
+    tabsEl.replaceChildren(...tabs.map((tab) => h('a', {
       class: 'tab', href: tab.href, 'aria-current': tab.id === section ? 'page' : null,
     }, tab.label, tab.id === 'review' && t.review
       ? h('span', { class: 'tab-badge', dir: 'ltr' }, String(t.review))

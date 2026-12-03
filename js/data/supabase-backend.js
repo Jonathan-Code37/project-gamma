@@ -164,5 +164,26 @@ export function createSupabaseBackend(url, anonKey) {
     async resetProgress() {
       await rpc('reset_my_progress', {});
     },
+
+    // ---- admin panel: every call is checked again on the server ----
+
+    /** Never throws: false also when the schema has no admin functions yet. */
+    async isAdmin() {
+      if (!session) return false;
+      const { data, error } = await client.rpc('am_i_admin');
+      if (error) {
+        console.warn('[admin] am_i_admin', error);
+        return false;
+      }
+      return data === true;
+    },
+
+    adminOverview() {
+      return rpc('admin_overview', {});
+    },
+
+    adminSetAccess(email, allowed, note = null) {
+      return rpc('admin_set_access', { p_email: email, p_allowed: allowed, p_note: note });
+    },
   };
 }

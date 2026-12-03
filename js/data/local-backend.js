@@ -236,6 +236,104 @@ export function createLocalBackend() {
       save();
     },
 
+    // ---- admin panel (demo): `demo admin` in the console turns it on ----
+    // Fake users with example.com emails, the same rules as admin_set_access.
+
+    async isAdmin() {
+      return Boolean(db.admin && current());
+    },
+
+    async setDemoAdmin(on) {
+      const u = requireUser();
+      if (!on) {
+        db.admin = null;
+        save();
+        return;
+      }
+      const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+      const me = `${u.profile.username}@example.com`;
+      db.admin = {
+        allowed: [
+          { email: me, note: 'owner', added_at: ago(60 * 24 * 3) },
+          { email: 'dana.k@example.com', note: 'חברה מהכיתה', added_at: ago(60 * 24 * 2) },
+          { email: 'itay.r@example.com', note: 'itay', added_at: ago(60 * 24 * 2) },
+          { email: 'noa.b@example.com', note: 'הזמנה', added_at: ago(60 * 5) },
+        ],
+        accounts: [
+          { email: me, id: u.profile.id, username: u.profile.username, display_name: u.profile.display_name, created_at: ago(60 * 24 * 3), last_sign_in_at: ago(3), last_activity_at: ago(4), answers: 41, solved: 22, chapters_done: 1, active_days_7: 3, is_admin: true },
+          { email: 'dana.k@example.com', id: 'demo-dana', username: 'dana_k', display_name: 'דנה', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(30), last_activity_at: ago(9), answers: 17, solved: 11, chapters_done: 0, active_days_7: 2, is_admin: false },
+          { email: 'itay.r@example.com', id: 'demo-itay', username: 'itay_r', display_name: 'איתי', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(60 * 26), last_activity_at: null, answers: 0, solved: 0, chapters_done: 0, active_days_7: 0, is_admin: false },
+          { email: 'stranger@example.com', id: 'demo-x', username: 'xx_hacker', display_name: 'xx_hacker', created_at: ago(60 * 24), last_sign_in_at: ago(60 * 23), last_activity_at: ago(60 * 23), answers: 3, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
+        ],
+        log: [{ at: ago(60 * 22), action: 'remove', email: 'stranger@example.com', note: 'link leaked' }],
+      };
+      save();
+    },
+
+    async adminOverview() {
+      const u = requireUser();
+      const a = db.admin;
+      if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
+      const emails = [...new Set([...a.allowed.map((x) => x.email), ...a.accounts.map((x) => x.email)])].sort();
+      const users = emails.map((email) => {
+        const allow = a.allowed.find((x) => x.email === email) || null;
+        const acc = a.accounts.find((x) => x.email === email) || null;
+        return {
+          email,
+          allowed: Boolean(allow),
+          note: allow?.note ?? a.log.find((l) => l.email === email && l.note)?.note ?? null,
+          added_at: allow?.added_at || null,
+          user_id: acc?.id || null,
+          username: acc?.username || null,
+          display_name: acc?.display_name || null,
+          signed_up_at: acc?.created_at || null,
+          last_sign_in_at: acc?.last_sign_in_at || null,
+          last_activity_at: acc?.last_activity_at || null,
+          answers: acc?.answers || 0,
+          solved: acc?.solved || 0,
+          chapters_done: acc?.chapters_done || 0,
+          active_days_7: acc?.active_days_7 || 0,
+          is_admin: Boolean(acc?.is_admin),
+          is_me: acc?.id === u.profile.id,
+        };
+      });
+      return { users, log: a.log.slice(0, 40), now: nowIso() };
+    },
+
+    async adminSetAccess(rawEmail, allowed, rawNote = null) {
+      requireUser();
+      const a = db.admin;
+      if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
+      const email = String(rawEmail || '').trim().toLowerCase();
+      const note = String(rawNote || '').trim() || null;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 || typeof allowed !== 'boolean' || (note && note.length > 60)) {
+        throw invalid();
+      }
+      const had = a.allowed.find((x) => x.email === email);
+      const acc = a.accounts.find((x) => x.email === email);
+      let action;
+      let logNote = note;
+      if (allowed) {
+        if (had) {
+          if (note) had.note = note;
+          save();
+          return { email, allowed: true, changed: false };
+        }
+        action = acc ? 'restore' : 'add';
+        logNote = note ?? a.log.find((l) => l.email === email && l.note)?.note ?? null;
+        a.allowed.push({ email, note: logNote, added_at: nowIso() });
+      } else {
+        if (acc?.is_admin) throw new AppError('admin_protected', 'אי אפשר להרחיק מנהל מהפאנל (גם לא את עצמך). אם באמת צריך, עושים את זה ב-SQL Editor.');
+        if (!had) return { email, allowed: false, changed: false };
+        action = 'remove';
+        logNote = had.note;
+        a.allowed = a.allowed.filter((x) => x !== had);
+      }
+      a.log.unshift({ at: nowIso(), action, email, note: logNote });
+      save();
+      return { email, allowed, changed: true, action };
+    },
+
     /**
      * Demo only: fills ~6 weeks of believable history so the dashboard can be
      * seen with data. Deterministic (fixed seed), so screenshots are repeatable.

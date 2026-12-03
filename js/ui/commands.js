@@ -190,8 +190,15 @@ const HANDLERS = {
     return undefined;
   },
   sudo() {
+    if (store.isAdmin) {
+      go('#/admin');
+      return undefined;
+    }
     log('warn', 'sudo: אין כאן הרשאות מנהל. רק אתה, הספר והטרמינל.');
     return { open: true };
+  },
+  admin() {
+    return HANDLERS.sudo();
   },
   async demo(args) {
     if (store.backend?.kind !== 'local') {
@@ -199,8 +206,18 @@ const HANDLERS = {
       return { open: true };
     }
     if (needAuth()) return undefined;
+    if (args[0] === 'admin') {
+      const on = args[1] !== 'off';
+      await store.backend.setDemoAdmin(on);
+      store.isAdmin = await store.backend.isAdmin();
+      if (!on && location.hash.startsWith('#/admin')) go('#/');
+      else window.dispatchEvent(new HashChangeEvent('hashchange')); // redraw the menu and the tabs
+      log('ok', on ? 'פאנל ניהול לדוגמה הופעל (משתמשים מומצאים). כבה: demo admin off' : 'פאנל הניהול לדוגמה כובה');
+      return { open: true };
+    }
     if (args[0] !== 'seed') {
       log('info', 'demo seed: ממלא 6 שבועות של היסטוריה לדוגמה (דורס את ההתקדמות המקומית)');
+      log('info', 'demo admin: פאנל ניהול לדוגמה עם משתמשים מומצאים (demo admin off מכבה)');
       return { open: true };
     }
     const content = await loadAllChapters();

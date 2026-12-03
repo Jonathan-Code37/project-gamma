@@ -47,6 +47,14 @@ node tools/check.mjs
    אל תכתוב מיילים אמיתיים בתוך `schema.sql`: הריפו ציבורי.
 
    **להרחיק מישהו:** `delete from public.allowed_emails where email = '...';`. זה תופס מיד, גם אם הוא מחובר באותו רגע: הוא לא רואה כלום וכל שמירה נכשלת. הנתונים שלו נשארים מוסתרים, ואם תחזיר את המייל לרשימה הכל חוזר. כדי למחוק אותו לצמיתות, מחק גם את המשתמש ב-Authentication → Users.
+
+   **פאנל ניהול (`#/admin`):** אחרי שנרשמת לאתר, הרץ פעם אחת (עם המייל שלך):
+   ```sql
+   insert into private.admins (user_id)
+     select id from auth.users where lower(email) = 'you@example.com'
+   on conflict (user_id) do nothing;
+   ```
+   מעכשיו יש לך בתפריט "ניהול": רשימת כל המשתמשים, פעילות אחרונה, הרחקה, החזרה והזמנת מיילים חדשים. מי שלא ב-`private.admins` לא רואה את המסך, וכל פעולה נבדקת שוב בשרת.
 4. **Authentication → Providers → Email:**
    - כבה את **Confirm email**. שירות המייל המובנה של Supabase שולח רק לחברי הצוות של הפרויקט, ולכן חברים לא יקבלו מייל אישור. ההגנה על ההרשמה היא רשימת המורשים.
    - קבע אורך סיסמה מינימלי של 8, וב-**Password Requirements** בחר **Letters and digits** (האתר בודק את אותו כלל לפני השליחה).
@@ -109,7 +117,7 @@ js/                   main · router · state · config
   data/               supabase-backend · local-backend · stats · errors
   content/            parse (משותף לדפדפן ול-Node) · loader · catalog-index
   ui/                 shell · console · commands · pixel · question · richtext · code · widgets · dialogs
-  views/              home · dashboard · courses · chapter · review · settings
+  views/              home · dashboard · courses · chapter · review · settings · admin
 content/              catalog.js + net-a/ net-b/ asm/
 supabase/schema.sql   טבלאות, RLS, פונקציות, טריגרים
 tools/                check.mjs · serve.mjs

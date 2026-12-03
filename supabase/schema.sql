@@ -17,6 +17,8 @@
 --     deleting an email from public.allowed_emails cuts that account off at once,
 --     even a session that is already open. Emails cannot be changed, so a removed
 --     user cannot switch to another address on the list.
+--   * Admins (private.admins, set only from the SQL Editor) get a panel in the
+--     site: list users, remove/restore/invite emails. Checked on the server.
 --   * Every table that gets RLS also gets an explicit grant/revoke. RLS without a
 --     grant yields "permission denied"; a grant without RLS yields a leak.
 -- =====================================================================
@@ -466,6 +468,209 @@ grant execute on function public.reset_my_progress()              to authenticat
 
 
 -- ---------------------------------------------------------------------
+-- 3b. Admin panel (#/admin in the site)
+--     Who is an admin lives in private.admins, which the API cannot reach:
+--     it is filled only from the SQL Editor (see section 5). Every admin
+--     function checks it on the server, so finding the page is worthless.
+--     An admin can see the users and edit the allowlist. Nothing more: no
+--     access to anyone's answers, no deleting accounts or data.
+-- ---------------------------------------------------------------------
+
+create table if not exists private.admins (
+  user_id  uuid primary key references auth.users (id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+
+-- Who changed the allowlist from the panel, and when. Also remembers the note of
+-- a removed email so restoring it brings the note back.
+create table if not exists private.admin_log (
+  id       bigint generated always as identity primary key,
+  at       timestamptz not null default now(),
+  admin_id uuid references auth.users (id) on delete set null,
+  action   text not null check (action in ('add', 'remove', 'restore')),
+  email    text not null,
+  note     text
+);
+
+alter table private.admins    enable row level security;
+alter table private.admin_log enable row level security;
+revoke all on private.admins, private.admin_log from public, anon, authenticated;
+
+-- The caller is an admin AND still on the allowlist.
+create or replace function private.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from private.admins a where a.user_id = (select auth.uid()))
+         and private.is_allowed();
+$$;
+revoke execute on function private.is_admin() from public, anon, authenticated;
+
+create or replace function private.require_admin()
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'not authenticated' using errcode = '28000';
+  end if;
+  if not private.is_admin() then
+    raise exception 'admin only' using errcode = '42501';
+  end if;
+end;
+$$;
+revoke execute on function private.require_admin() from public, anon, authenticated;
+
+-- Lets the site decide whether to show the panel. Answers only about the caller.
+create or replace function public.am_i_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.is_admin();
+$$;
+
+-- Everyone the panel knows about: every allowed email and every account, joined
+-- by email. allowed + account = active, allowed only = invited (not signed up
+-- yet), account only = removed.
+create or replace function public.admin_overview()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_users jsonb;
+  v_log   jsonb;
+begin
+  perform private.require_admin();
+
+  with accounts as (
+    select u.id, lower(u.email) as email, u.created_at, u.last_sign_in_at, p.username, p.display_name
+    from auth.users u
+    left join public.profiles p on p.id = u.id
+    where u.email is not null
+  ),
+  emails as (
+    select a.email from public.allowed_emails a
+    union
+    select acc.email from accounts acc
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'email',            e.email,
+           'allowed',          a.email is not null,
+           'note',             coalesce(a.note, (select l.note from private.admin_log l
+                                                 where l.email = e.email and l.note is not null
+                                                 order by l.at desc limit 1)),
+           'added_at',         a.added_at,
+           'user_id',          acc.id,
+           'username',         acc.username,
+           'display_name',     acc.display_name,
+           'signed_up_at',     acc.created_at,
+           'last_sign_in_at',  acc.last_sign_in_at,
+           'last_activity_at', (select max(ev.at) from public.activity_events ev where ev.user_id = acc.id),
+           'answers',          (select count(*) from public.activity_events ev
+                                where ev.user_id = acc.id and ev.kind in ('answer_correct', 'answer_wrong')),
+           'solved',           (select count(*) from public.question_progress q
+                                where q.user_id = acc.id and q.last_result = 'correct'),
+           'chapters_done',    (select count(*) from public.chapter_progress c
+                                where c.user_id = acc.id and c.status = 'completed'),
+           'active_days_7',    (select count(distinct (ev.at at time zone 'Asia/Jerusalem')::date)
+                                from public.activity_events ev
+                                where ev.user_id = acc.id and ev.at > now() - interval '7 days'),
+           'is_admin',         exists (select 1 from private.admins ad where ad.user_id = acc.id),
+           'is_me',            acc.id is not distinct from (select auth.uid())
+         ) order by e.email), '[]'::jsonb)
+  into v_users
+  from emails e
+  left join public.allowed_emails a on a.email = e.email
+  left join accounts acc on acc.email = e.email;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'at', l.at, 'action', l.action, 'email', l.email, 'note', l.note
+         ) order by l.at desc), '[]'::jsonb)
+  into v_log
+  from (select * from private.admin_log order by at desc limit 40) l;
+
+  return jsonb_build_object('users', v_users, 'log', v_log, 'now', now());
+end;
+$$;
+
+-- Adds an email to the allowlist (invite, or restore a removed account) or takes
+-- it off (remove: instant, even for an open session). Admins cannot be removed
+-- from here, so the owner can never lock himself out by a misclick.
+create or replace function public.admin_set_access(p_email text, p_allowed boolean, p_note text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email  text := lower(trim(p_email));
+  v_note   text := nullif(trim(p_note), '');
+  v_had    boolean;
+  v_action text;
+begin
+  perform private.require_admin();
+  if v_email is null
+     or char_length(v_email) > 254
+     or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+     or p_allowed is null
+     or char_length(coalesce(v_note, '')) > 60 then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+
+  select exists (select 1 from public.allowed_emails a where a.email = v_email) into v_had;
+
+  if p_allowed then
+    if v_had then
+      if v_note is not null then
+        update public.allowed_emails set note = v_note where email = v_email;
+      end if;
+      return jsonb_build_object('email', v_email, 'allowed', true, 'changed', false);
+    end if;
+    v_action := case when exists (select 1 from auth.users u where lower(u.email) = v_email)
+                     then 'restore' else 'add' end;
+    v_note := coalesce(v_note, (select l.note from private.admin_log l
+                                where l.email = v_email and l.note is not null
+                                order by l.at desc limit 1));
+    insert into public.allowed_emails (email, note) values (v_email, v_note);
+  else
+    if exists (select 1 from auth.users u join private.admins ad on ad.user_id = u.id
+               where lower(u.email) = v_email) then
+      raise exception 'cannot remove an admin' using errcode = '42501';
+    end if;
+    if not v_had then
+      return jsonb_build_object('email', v_email, 'allowed', false, 'changed', false);
+    end if;
+    v_action := 'remove';
+    delete from public.allowed_emails where email = v_email returning note into v_note;
+  end if;
+
+  insert into private.admin_log (admin_id, action, email, note)
+  values ((select auth.uid()), v_action, v_email, v_note);
+  return jsonb_build_object('email', v_email, 'allowed', p_allowed, 'changed', true, 'action', v_action);
+end;
+$$;
+
+revoke execute on function public.am_i_admin()                          from public, anon;
+revoke execute on function public.admin_overview()                      from public, anon;
+revoke execute on function public.admin_set_access(text, boolean, text) from public, anon;
+grant  execute on function public.am_i_admin()                          to authenticated;
+grant  execute on function public.admin_overview()                      to authenticated;
+grant  execute on function public.admin_set_access(text, boolean, text) to authenticated;
+
+
+-- ---------------------------------------------------------------------
 -- 4. Auth triggers: closed sign-up + automatic profile
 -- ---------------------------------------------------------------------
 
@@ -579,6 +784,18 @@ on conflict (id) do nothing;
 -- so adding the email back restores everything. To erase the account and its data
 -- for good, also delete the user in Authentication -> Users.
 -- delete from public.allowed_emails where email = 'friend@example.com';
+--
+-- (Once you are an admin, the panel in the site does both of these for you.)
+--
+-- Make yourself the admin of the panel (#/admin). Sign up in the site first,
+-- then run this once with YOUR email. Never commit it here.
+-- insert into public.allowed_emails (email, note) values ('you@example.com', 'owner') on conflict (email) do nothing;
+-- insert into private.admins (user_id)
+--   select id from auth.users where lower(email) = 'you@example.com'
+-- on conflict (user_id) do nothing;
+--
+-- Stop being an admin (the account itself stays):
+-- delete from private.admins where user_id = (select id from auth.users where lower(email) = 'you@example.com');
 
 
 -- ---------------------------------------------------------------------

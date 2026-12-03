@@ -5,7 +5,7 @@
 import { h } from './ui/dom.js';
 import { log } from './ui/bus.js';
 import { errorState } from './ui/widgets.js';
-import { isSignedIn, subscribe } from './state.js';
+import { store, isSignedIn, subscribe } from './state.js';
 import { toUserMessage } from './data/errors.js';
 import { render as renderHome } from './views/home.js';
 import { render as renderDashboard } from './views/dashboard.js';
@@ -13,6 +13,7 @@ import { renderCourses, renderCourse } from './views/courses.js';
 import { renderChapter } from './views/chapter.js';
 import { renderReview } from './views/review.js';
 import { render as renderSettings } from './views/settings.js';
+import { render as renderAdmin } from './views/admin.js';
 
 const ROUTES = [
   { re: /^\/$/, section: 'home', auth: false, render: () => renderHome() },
@@ -22,6 +23,8 @@ const ROUTES = [
   { re: /^\/chapter\/([a-z]+-\d{2})$/, section: 'courses', auth: true, render: (m, q) => renderChapter({ id: m[1] }, q) },
   { re: /^\/review(?:\/(flagged|mistakes))?$/, section: 'review', auth: true, render: (m) => renderReview({ tab: m[1] || 'flagged' }) },
   { re: /^\/settings$/, section: 'settings', auth: true, render: () => renderSettings() },
+  // Hidden unless the server said this account is an admin; every admin call is checked again there.
+  { re: /^\/admin$/, section: 'admin', auth: true, admin: true, render: () => renderAdmin() },
 ];
 
 function notFound(path) {
@@ -55,6 +58,9 @@ export function startRouter(shell) {
       pathPart = '/';
       queryPart = '';
     }
+
+    // Not an admin: the panel does not exist (same answer as any unknown path).
+    if (route?.admin && !store.isAdmin) route = null;
 
     try {
       current?.destroy?.();

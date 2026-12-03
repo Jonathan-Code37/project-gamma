@@ -23,6 +23,8 @@ export const store = {
   ready: false,
   recovery: false,
   dataError: null,
+  // Only decides whether the panel is shown. The server checks every admin call itself.
+  isAdmin: false,
 };
 
 const listeners = new Set();
@@ -74,15 +76,19 @@ function clearUserData() {
   store.days = [];
   store.events = [];
   store.dataError = null;
+  store.isAdmin = false;
 }
 
 async function safeLoad() {
+  // isAdmin() never throws, so it runs even when the progress load fails.
+  const admin = store.backend.isAdmin ? store.backend.isAdmin() : Promise.resolve(false);
   try {
     await loadUserData();
   } catch (e) {
     console.error('[store] load failed', e);
     store.dataError = e;
   }
+  store.isAdmin = await admin;
 }
 
 export async function loadUserData() {
