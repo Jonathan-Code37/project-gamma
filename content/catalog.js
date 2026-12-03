@@ -7,9 +7,11 @@
  * - The networks courses follow the table of contents of the book exactly
  *   ("רשתות מחשבים", גרסה 4.0, אפריל 2026, המרכז לחינוך סייבר). Chapter numbers
  *   are the book's own numbers, so "net-07" is chapter 7 in the book.
+ *   One exception: net-00 (Python for C# programmers) is ours, not the book's;
+ *   it has no `pages` and says so through `source`.
  * - `pages` are the book's printed page numbers (they match the PDF pages).
  * - `weeks` are planning estimates by page count (not from the book):
- *   networks 4 h/week (21 + 9 weeks), assembly 1 h/week (30 weeks). About 7 months.
+ *   networks 4 h/week (2 + 21 + 9 weeks, the 2 are net-00), assembly 1 h/week (30 weeks).
  * - Copyright: only chapter titles and section names come from the book.
  *   Never paste the book's text, exercises or figures into this repo (it is public).
  *
@@ -44,6 +46,14 @@ export const COURSES = [
     subtitle: 'איך עובד האינטרנט: סוקטים, HTTP, ‏Wireshark, ‏TCP/IP, ‏ARP ו-NAT',
     source: 'הספר, פרקים 1–14',
     chapters: [
+      {
+        id: 'net-00', num: 0, title: 'Python למי שמכיר C#', weeks: 2,
+        source: 'לא מהספר: פרק הכנה של Project Gamma',
+        sections: [
+          'התקנה והרצה', 'C# מול Python', 'הזחה', 'מחרוזות וחיתוך', 'רשימות, מילונים ו-tuple',
+          'פונקציות', 'שגיאות (Exceptions)', 'מודולים', 'bytes מול str', 'קבצים',
+        ],
+      },
       {
         id: 'net-01', num: 1, title: 'תחילת מסע: איך עובד האינטרנט?', pages: [23, 37], weeks: 1,
         sections: ['WWW – World Wide Web', 'כתובות IP', 'GeoIP', 'ענן האינטרנט', 'DNS', 'סיכום'],

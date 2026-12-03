@@ -105,7 +105,7 @@ export function render() {
         panel({ title: 'התוכנית', icon: '⏱' },
           h('ul', { class: 'plain-list' },
             Object.values(TRACKS).map((t) => h('li', `${t.title}: ${t.hoursPerWeek} ${t.hoursPerWeek === 1 ? 'שעה' : 'שעות'} בשבוע`)),
-            h('li', 'סה״כ כ-30 שבועות (7 חודשים)'))),
+            h('li', 'סה״כ כ-32 שבועות ברשתות (כולל פרק 0 של Python) ו-30 באסמבלי'))),
         panel({ title: 'אזור מסוכן', icon: '!', className: 'panel-danger' },
           h('p', { class: 'fineprint' }, 'מוחק את כל ההתקדמות שלך. החשבון נשאר.'),
           resetBtn))));

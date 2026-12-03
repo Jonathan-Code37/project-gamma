@@ -169,7 +169,7 @@ export function renderChapter({ id }, query = {}) {
         h('p', { class: 'page-kicker pixel-kicker', dir: 'ltr' }, [ch.id.toUpperCase(), pagesLabel(ch) && `PP. ${ch.pages[0]}–${ch.pages[1]}`].filter(Boolean).join(' · ')),
         h('h1', { class: 'page-title' }, `${chapterLabel(ch)}: ${ch.title} `, chapterTag(ch)),
         h('p', { class: 'page-sub' },
-          ch.pages ? `בספר: ${pagesLabel(ch)}` : course.source,
+          ch.source || (ch.pages ? `בספר: ${pagesLabel(ch)}` : course.source),
           ' · ', `בתוכנית: ${weeksLabel(ch.weeks)}`))),
     statusSlot,
     devSlot,
