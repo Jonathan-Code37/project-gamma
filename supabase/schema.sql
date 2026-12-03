@@ -224,6 +224,23 @@ end;
 $$;
 revoke execute on function private.enforce_daily_quota(uuid) from public, anon, authenticated;
 
+-- Display names: strip characters you can't see (control, zero-width, bidi
+-- overrides like U+202E that print text backwards, Hangul/Braille blanks),
+-- turn odd spaces into a plain one, collapse runs, trim. Callers reject the
+-- result if it comes back empty, so nobody can be "blank" in the admin panel.
+create or replace function private.clean_display_name(p text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select btrim(regexp_replace(regexp_replace(regexp_replace(coalesce(p, ''),
+    '[[:cntrl:]\u0080-\u009F\u00AD\u034F\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0]', '', 'g'),
+    '[\u00A0\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]', ' ', 'g'),
+    ' {2,}', ' ', 'g'));
+$$;
+revoke execute on function private.clean_display_name(text) from public, anon, authenticated;
+
 
 -- ---------------------------------------------------------------------
 -- 3. Write functions (the only way the app changes data)
@@ -399,7 +416,7 @@ declare
   v_uid      uuid := auth.uid();
   v_row      public.profiles;
   v_username text := lower(trim(p_username));
-  v_display  text := trim(p_display_name);
+  v_display  text := private.clean_display_name(p_display_name);
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
@@ -709,7 +726,7 @@ set search_path = ''
 as $$
 declare
   v_username text := lower(coalesce(new.raw_user_meta_data ->> 'username', ''));
-  v_display  text := trim(coalesce(new.raw_user_meta_data ->> 'display_name', ''));
+  v_display  text := private.clean_display_name(new.raw_user_meta_data ->> 'display_name');
 begin
   if v_username !~ '^[a-z0-9_]{3,20}$'
      or exists (select 1 from public.profiles p where p.username = v_username) then

@@ -95,6 +95,9 @@ export function mapDbError(error) {
   const make = (c, text) => new AppError(c, text, error);
 
   if (code === '23505') return make('username_taken', 'שם המשתמש הזה כבר תפוס.');
+  if (code === '22023' && /display name/i.test(msg)) {
+    return make('invalid', 'שם התצוגה לא תקין: צריך 1–40 תווים גלויים (תווים בלתי נראים מוסרים).');
+  }
   if (code === '22023') return make('invalid', 'הנתונים לא תקינים.');
   if (code === '54000') return make('daily_limit', 'הגעת למגבלת הפעולות היומית. ההתקדמות עד עכשיו שמורה. נסה שוב מחר.');
   if (code === '28000' || code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(msg)) {
