@@ -16,6 +16,9 @@ import { toUserMessage } from '../data/errors.js';
 import { formatStamp } from '../util/dates.js';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// Test accounts (example.com is reserved, no real person has it): marked TEST,
+// listed last, left out of the counters.
+const isTest = (u) => /@example\.(com|org|net)$/.test(u.email);
 const ONLINE_MIN = 15;
 
 const STATUS = {
@@ -59,7 +62,8 @@ const isOnline = (u) => Boolean(u.last_activity_at) && Date.now() - Date.parse(u
 
 function sortUsers(users) {
   const t = (iso) => (iso ? Date.parse(iso) : 0);
-  return [...users].sort((a, b) => (STATUS[statusOf(a)].order - STATUS[statusOf(b)].order)
+  return [...users].sort((a, b) => (Number(isTest(a)) - Number(isTest(b)))
+    || (STATUS[statusOf(a)].order - STATUS[statusOf(b)].order)
     || (Number(b.is_me) - Number(a.is_me))
     || (t(b.last_activity_at || b.last_sign_in_at) - t(a.last_activity_at || a.last_sign_in_at))
     || a.email.localeCompare(b.email));
@@ -128,7 +132,8 @@ export function render() {
     await load({ quiet: true });
   }
 
-  function head(users) {
+  function head(all) {
+    const users = all ? all.filter((u) => !isTest(u)) : null;
     const count = (st) => (users ? users.filter((u) => statusOf(u) === st).length : '--');
     const week = users ? users.filter((u) => statusOf(u) === 'active' && u.active_days_7 > 0).length : '--';
     return h('header', { class: 'dash-head admin-head' },
@@ -157,7 +162,7 @@ export function render() {
         type: 'button', class: 'btn btn-err btn-sm', onClick: () => setAccess(u, false),
       }, st === 'invited' ? 'בטל הזמנה' : 'הרחק');
     }
-    return h('li', { class: 'player', 'data-status': st },
+    return h('li', { class: `player${isTest(u) ? ' is-test' : ''}`, 'data-status': st },
       h('span', { class: 'player-avatar', 'aria-hidden': 'true', dir: 'ltr' }, (u.username || u.email)[0].toUpperCase()),
       h('div', { class: 'player-main' },
         h('div', { class: 'player-top' },
@@ -165,7 +170,8 @@ export function render() {
           h('span', { class: `player-status st-${st}`, dir: 'ltr', title: STATUS[st].label }, STATUS[st].code),
           online ? h('span', { class: 'player-online', title: `פעיל ב-${ONLINE_MIN} הדקות האחרונות` }, h('span', { class: 'dot dot-ok' }), 'עכשיו') : null,
           u.is_admin ? h('span', { class: 'player-chip', dir: 'ltr' }, 'ADMIN') : null,
-          u.is_me ? h('span', { class: 'player-chip chip-you', dir: 'ltr' }, 'YOU') : null),
+          u.is_me ? h('span', { class: 'player-chip chip-you', dir: 'ltr' }, 'YOU') : null,
+          isTest(u) ? h('span', { class: 'player-chip chip-test', dir: 'ltr', title: 'חשבון בדיקה: לא נספר במספרים למעלה' }, 'TEST') : null),
         h('p', { class: 'player-id', dir: 'ltr' },
           u.username ? h('span', `@${u.username}`) : null,
           h('span', { class: 'player-email' }, u.email)),

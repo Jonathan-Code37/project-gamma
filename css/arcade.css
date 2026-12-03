@@ -498,6 +498,8 @@
   letter-spacing: 1px;
 }
 .player-chip.chip-you { background: #3a2a10; color: var(--warn); }
+.player-chip.chip-test { background: #1d2430; color: var(--text-mute); }
+.player.is-test { --sc: var(--text-mute); opacity: 0.75; }
 .player-id {
   display: flex;
   flex-wrap: wrap;

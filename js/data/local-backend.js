@@ -237,7 +237,7 @@ export function createLocalBackend() {
     },
 
     // ---- admin panel (demo): `demo admin` in the console turns it on ----
-    // Fake users with example.com emails, the same rules as admin_set_access.
+    // Made-up users (gamma.demo emails, one example.com test account), the same rules as admin_set_access.
 
     async isAdmin() {
       return Boolean(db.admin && current());
@@ -251,21 +251,23 @@ export function createLocalBackend() {
         return;
       }
       const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
-      const me = `${u.profile.username}@example.com`;
+      const me = `${u.profile.username}@gamma.demo`;
       db.admin = {
         allowed: [
           { email: me, note: 'owner', added_at: ago(60 * 24 * 3) },
-          { email: 'dana.k@example.com', note: 'חברה מהכיתה', added_at: ago(60 * 24 * 2) },
-          { email: 'itay.r@example.com', note: 'itay', added_at: ago(60 * 24 * 2) },
-          { email: 'noa.b@example.com', note: 'הזמנה', added_at: ago(60 * 5) },
+          { email: 'dana.k@gamma.demo', note: 'חברה מהכיתה', added_at: ago(60 * 24 * 2) },
+          { email: 'itay.r@gamma.demo', note: 'itay', added_at: ago(60 * 24 * 2) },
+          { email: 'noa.b@gamma.demo', note: 'הזמנה', added_at: ago(60 * 5) },
+          { email: 'gamma.test1@example.com', note: 'test account', added_at: ago(60 * 24 * 2) },
         ],
         accounts: [
           { email: me, id: u.profile.id, username: u.profile.username, display_name: u.profile.display_name, created_at: ago(60 * 24 * 3), last_sign_in_at: ago(3), last_activity_at: ago(4), answers: 41, solved: 22, chapters_done: 1, active_days_7: 3, is_admin: true },
-          { email: 'dana.k@example.com', id: 'demo-dana', username: 'dana_k', display_name: 'דנה', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(30), last_activity_at: ago(9), answers: 17, solved: 11, chapters_done: 0, active_days_7: 2, is_admin: false },
-          { email: 'itay.r@example.com', id: 'demo-itay', username: 'itay_r', display_name: 'איתי', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(60 * 26), last_activity_at: null, answers: 0, solved: 0, chapters_done: 0, active_days_7: 0, is_admin: false },
-          { email: 'stranger@example.com', id: 'demo-x', username: 'xx_hacker', display_name: 'xx_hacker', created_at: ago(60 * 24), last_sign_in_at: ago(60 * 23), last_activity_at: ago(60 * 23), answers: 3, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
+          { email: 'dana.k@gamma.demo', id: 'demo-dana', username: 'dana_k', display_name: 'דנה', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(30), last_activity_at: ago(9), answers: 17, solved: 11, chapters_done: 0, active_days_7: 2, is_admin: false },
+          { email: 'itay.r@gamma.demo', id: 'demo-itay', username: 'itay_r', display_name: 'איתי', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(60 * 26), last_activity_at: null, answers: 0, solved: 0, chapters_done: 0, active_days_7: 0, is_admin: false },
+          { email: 'gamma.test1@example.com', id: 'demo-test', username: 'gamma_test1', display_name: 'gamma_test1', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(60 * 20), last_activity_at: ago(60 * 20), answers: 2, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
+          { email: 'stranger@gamma.demo', id: 'demo-x', username: 'xx_hacker', display_name: 'xx_hacker', created_at: ago(60 * 24), last_sign_in_at: ago(60 * 23), last_activity_at: ago(60 * 23), answers: 3, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
         ],
-        log: [{ at: ago(60 * 22), action: 'remove', email: 'stranger@example.com', note: 'link leaked' }],
+        log: [{ at: ago(60 * 22), action: 'remove', email: 'stranger@gamma.demo', note: 'link leaked' }],
       };
       save();
     },
