@@ -17,6 +17,7 @@ import {
   getChapter, getCourse, chapterLabel, pagesLabel, weeksLabel,
 } from '../content/catalog-index.js';
 import { loadChapter } from '../content/loader.js';
+import { hidesCode, isCode, onPhoneChange, codeWaitingLine } from '../ui/phone.js';
 
 const FILTERS = [
   ['all', 'הכל'],
@@ -44,10 +45,14 @@ export function renderChapter({ id }, query = {}) {
   let loadError = null;
   let filter = 'all';
   let cards = [];
+  // A link straight to one question (?q=) shows it even if phone mode hides its type.
+  const pinnedId = query.q || null; // full id, e.g. net-03.q08
+  const onPhone = (q) => !(hidesCode() && isCode(q)) || q.id === pinnedId;
 
   const statusSlot = h('div', { class: 'ch-status' });
   const filterBar = h('div', { class: 'filters', role: 'group', 'aria-label': 'סינון שאלות' });
   const list = h('div', { class: 'q-list' });
+  const phoneSlot = h('div', { class: 'phone-slot' });
 
   function drawStatus() {
     const st = chapterStatus(store.chapters, id);
@@ -88,7 +93,7 @@ export function renderChapter({ id }, query = {}) {
   function drawFilters() {
     if (!parsed) return;
     filterBar.replaceChildren(...FILTERS.map(([key, label]) => {
-      const count = parsed.questions.filter((q) => matches(key, q)).length;
+      const count = parsed.questions.filter((q) => onPhone(q) && matches(key, q)).length;
       const btn = h('button', { type: 'button', class: 'filter', 'aria-pressed': String(filter === key) },
         label, h('span', { class: 'filter-count', dir: 'ltr' }, String(count)));
       btn.addEventListener('click', () => {
@@ -103,14 +108,25 @@ export function renderChapter({ id }, query = {}) {
   function applyFilter() {
     let visible = 0;
     cards.forEach(({ q, card }) => {
-      const show = matches(filter, q);
+      const show = onPhone(q) && matches(filter, q);
       card.hidden = !show;
       if (show) visible += 1;
     });
     list.querySelector('.q-none')?.remove();
     if (!visible && cards.length) {
-      list.append(h('p', { class: 'q-none' }, 'אין שאלות בסינון הזה.'));
+      const onlyCode = cards.some(({ q }) => matches(filter, q));
+      list.append(h('p', { class: 'q-none' }, onlyCode
+        ? 'בסינון הזה יש רק תרגילי קוד, והם מחכים במחשב.'
+        : 'אין שאלות בסינון הזה.'));
     }
+  }
+
+  function drawPhoneLine() {
+    const code = parsed ? parsed.questions.filter(isCode) : [];
+    const open = code.filter((q) => questionStatus(store.questions.get(q.id)) !== 'solved').length;
+    phoneSlot.replaceChildren(code.length
+      ? codeWaitingLine(open, { allSolvedText: 'כל תרגילי הקוד בפרק נפתרו ✓' })
+      : '');
   }
 
   function drawQuestions() {
@@ -159,7 +175,7 @@ export function renderChapter({ id }, query = {}) {
     devSlot,
     sections ? panel({ title: 'מה בפרק', icon: '≡' }, sections) : null,
     introSlot,
-    panel({ title: 'שאלות ותרגילים', icon: '?', actions: filterBar }, list),
+    panel({ title: 'שאלות ותרגילים', icon: '?', actions: filterBar }, phoneSlot, list),
     faqSlot,
     nav);
 
@@ -185,6 +201,7 @@ export function renderChapter({ id }, query = {}) {
     drawStatus();
     drawFilters();
     drawQuestions();
+    drawPhoneLine();
     if (query.q) {
       const target = document.getElementById(`q-${query.q}`);
       if (target) {
@@ -195,15 +212,25 @@ export function renderChapter({ id }, query = {}) {
   });
 
   const unsubscribe = subscribe((type, detail) => {
-    if (type === 'progress' && (!detail.chapterId || detail.chapterId === id)) {
+    if ((type === 'progress' && (!detail.chapterId || detail.chapterId === id)) || type === 'data') {
       drawStatus();
       drawFilters();
-    }
-    if (type === 'data') {
-      drawStatus();
-      drawFilters();
+      drawPhoneLine();
     }
   });
+  const unPhone = onPhoneChange(() => {
+    applyFilter();
+    drawFilters();
+    drawPhoneLine();
+  });
 
-  return { el, title: `${chapterLabel(ch)} · ${ch.title}`, path: `~/gamma/${course.id}/${ch.id}`, destroy: unsubscribe };
+  return {
+    el,
+    title: `${chapterLabel(ch)} · ${ch.title}`,
+    path: `~/gamma/${course.id}/${ch.id}`,
+    destroy() {
+      unsubscribe();
+      unPhone();
+    },
+  };
 }

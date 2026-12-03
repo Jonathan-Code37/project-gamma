@@ -17,6 +17,9 @@ import {
 } from '../util/dates.js';
 import { computeXp, weeklyQuests, XP_RULES } from '../data/xp.js';
 import { levelSummary, xpBreakdown, questList } from '../ui/xp-widgets.js';
+import {
+  hidesCode, isCode, phoneTarget, onPhoneChange, codeCountText,
+} from '../ui/phone.js';
 
 const EVENT_TEXT = {
   answer_correct: ['ok', 'OK', 'תשובה נכונה'],
@@ -78,12 +81,17 @@ function weekStrip() {
 function continueCard(target) {
   if (!target) return null;
   const parsed = store.content?.get(target.id);
-  const questions = parsed?.questions || [];
+  const all = parsed?.questions || [];
+  // Phone mode: count what the phone can do; the code left waits for the computer.
+  const questions = hidesCode() ? all.filter((q) => !isCode(q)) : all;
+  const codeLeft = hidesCode()
+    ? all.filter((q) => isCode(q) && questionStatus(store.questions.get(q.id)) !== 'solved').length
+    : 0;
   let solved = 0;
   let xpLeft = 0;
-  for (const q of questions) {
+  for (const q of all) {
     const row = store.questions.get(q.id);
-    if (questionStatus(row) === 'solved') solved += 1;
+    if (questions.includes(q) && questionStatus(row) === 'solved') solved += 1;
     if (!row?.first_solved_at) xpLeft += XP_RULES.question[q.type] ?? XP_RULES.questionFallback;
   }
   if (target.tag !== 'reference' && store.chapters.get(target.id)?.status !== 'completed') xpLeft += XP_RULES.chapter;
@@ -97,8 +105,9 @@ function continueCard(target) {
       h('div', { class: 'dash-continue-progress' },
         progressBar(pct, { label: `שאלות שנפתרו ב${chapterLabel(target)}` }),
         h('span', questions.length
-          ? `${solved} מתוך ${questions.length} שאלות · עוד ${xpLeft} XP בפרק`
-          : 'עוד אין שאלות בפרק הזה'))),
+          ? `${solved} מתוך ${questions.length} שאלות${hidesCode() ? ' לטלפון' : ''} · עוד ${xpLeft} XP בפרק`
+          : 'עוד אין שאלות בפרק הזה',
+        codeLeft ? h('span', { class: 'dash-continue-pc' }, ` · 💻 ${codeCountText(codeLeft)} במחשב`) : null))),
     h('a', { class: 'btn btn-primary btn-lg', href: `#/chapter/${target.id}` }, 'המשך לתרגל ◂'));
 }
 
@@ -153,7 +162,7 @@ export function render() {
     const week = computeWeek(store.days);
     const totals = questionTotals(store.questions);
     const overall = overallProgress(store.chapters);
-    const target = continueTarget(store.chapters, store.questions);
+    const target = phoneTarget(continueTarget(store.chapters, store.questions));
     const totalQuestions = content ? [...content.values()].reduce((n, c) => n + c.questions.length, 0) : null;
     const xp = store.content ? computeXp(store) : null;
 
@@ -200,6 +209,15 @@ export function render() {
   const unsubscribe = subscribe((type) => {
     if (['activity', 'progress', 'profile', 'data'].includes(type)) draw();
   });
+  const unPhone = onPhoneChange(draw);
 
-  return { el, title: 'דאשבורד', path: '~/gamma/dashboard', destroy: unsubscribe };
+  return {
+    el,
+    title: 'דאשבורד',
+    path: '~/gamma/dashboard',
+    destroy() {
+      unsubscribe();
+      unPhone();
+    },
+  };
 }

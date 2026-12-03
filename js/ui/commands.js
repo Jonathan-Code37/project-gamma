@@ -12,6 +12,9 @@ import {
 import { formatLongDate } from '../util/dates.js';
 import { computeXp, weeklyQuests } from '../data/xp.js';
 import { APP_VERSION } from '../config.js';
+import {
+  phoneActive, isTouchDevice, showsCode, forcedMode, setForce, setShowCode, phoneTarget, codeWaiting, codeCountText,
+} from './phone.js';
 
 const go = (hash) => {
   location.hash = hash;
@@ -29,6 +32,7 @@ const HELP = [
   ['stats', 'סיכום מהיר'],
   ['xp', 'דרגה, XP ומשימות השבוע'],
   ['whoami', 'מי מחובר'],
+  ['phone', 'מצב טלפון: on | off | auto | code | nocode'],
   ['settings', 'הגדרות'],
   ['logout', 'התנתקות'],
   ['clear', 'ניקוי היומן'],
@@ -111,7 +115,7 @@ const HANDLERS = {
   },
   c() {
     if (needAuth()) return undefined;
-    const ch = continueTarget(store.chapters, store.questions);
+    const ch = phoneTarget(continueTarget(store.chapters, store.questions));
     if (ch) go(`#/chapter/${ch.id}`);
     else log('ok', 'סיימת הכל. כל הכבוד!');
     return undefined;
@@ -164,6 +168,26 @@ const HANDLERS = {
     } else {
       const p = store.profile;
       log('info', `${p?.username || '?'}${store.session.email ? ` <${store.session.email}>` : ''} · backend: ${store.backend.label}`);
+    }
+    return { open: true };
+  },
+  phone(args) {
+    const arg = (args[0] || '').toLowerCase();
+    if (['on', 'off', 'auto'].includes(arg)) setForce(arg);
+    else if (arg === 'code') setShowCode(true);
+    else if (arg === 'nocode') setShowCode(false);
+    else if (arg) {
+      log('err', 'phone: שימוש: phone on | off | auto | code | nocode');
+      return { open: true };
+    }
+    const forced = forcedMode();
+    const how = forced ? `ידני (${forced}), phone auto מחזיר לזיהוי` : (isTouchDevice() ? 'אוטומטי: זוהה מסך מגע' : 'אוטומטי: לא זוהה מסך מגע');
+    log(phoneActive() ? 'ok' : 'info', `מצב טלפון: ${phoneActive() ? 'פעיל' : 'כבוי'} · ${how}`);
+    if (phoneActive()) {
+      const n = codeWaiting();
+      log('info', showsCode()
+        ? 'תרגילי קוד מוצגים גם כאן (phone nocode מסתיר)'
+        : `תרגילי קוד מוסתרים${n ? `: ${codeCountText(n)} מחכים במחשב` : ''} (phone code מציג)`);
     }
     return { open: true };
   },

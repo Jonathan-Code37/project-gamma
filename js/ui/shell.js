@@ -11,6 +11,7 @@ import { computeStreak, questionTotals } from '../data/stats.js';
 import { computeXp } from '../data/xp.js';
 import { segBar } from './xp-widgets.js';
 import { branchTag } from './widgets.js';
+import { phoneActive, showsCode, onPhoneChange, openPhoneInfo } from './phone.js';
 
 const TABS = [
   { id: 'home', href: '#/', label: 'תפריט' },
@@ -25,13 +26,16 @@ export function createShell(root) {
   const status = h('span', { class: 'win-status', dir: 'ltr' });
   const hud = h('div', { class: 'hud', dir: 'ltr' });
   const titlebar = h('div', { class: 'win-titlebar', dir: 'ltr' }, hud, status);
+  // Phone mode strip under the HUD: the whole strip opens the explanation.
+  const phoneBar = h('button', { type: 'button', class: 'phone-bar', 'aria-haspopup': 'dialog', hidden: true });
+  phoneBar.addEventListener('click', openPhoneInfo);
   const userSlot = h('div', { class: 'topbar-user' });
   const tabsEl = h('nav', { class: 'topbar-tabs', 'aria-label': 'ניווט ראשי' });
   const pathEl = h('div', { class: 'topbar-path', dir: 'ltr' });
   const topbar = h('header', { class: 'topbar' }, userSlot, tabsEl, pathEl);
   const main = h('main', { id: 'view', class: 'view', tabindex: '-1' });
   const consoleUi = createConsole({ onCommand: (raw) => runCommand(raw, consoleUi) });
-  const win = h('div', { class: 'win' }, titlebar, topbar, main, consoleUi.el);
+  const win = h('div', { class: 'win' }, titlebar, phoneBar, topbar, main, consoleUi.el);
   root.replaceChildren(h('div', { class: 'backdrop', 'aria-hidden': 'true' }), win);
 
   let section = 'boot';
@@ -70,6 +74,18 @@ export function createShell(root) {
       `STREAK ${String(streak.current).padStart(2, '0')}`));
     hud.replaceChildren(...parts);
   }
+
+  function drawPhone() {
+    phoneBar.hidden = !isSignedIn() || !phoneActive();
+    if (phoneBar.hidden) return;
+    phoneBar.replaceChildren(
+      h('span', { class: 'phone-tag', dir: 'ltr' }, 'PHONE MODE'),
+      h('span', { class: 'phone-bar-text' }, '📱 מצב טלפון',
+        h('span', { class: 'phone-bar-sub' }, showsCode() ? ' · גם תרגילי קוד מוצגים' : ' · בלי תרגילי קוד')),
+      h('span', { class: 'phone-i', 'aria-hidden': 'true' }, 'i'));
+    phoneBar.setAttribute('aria-label', 'מצב טלפון: הסבר והגדרות');
+  }
+  onPhoneChange(drawPhone);
 
   function drawTabs() {
     tabsEl.hidden = !isSignedIn();
@@ -123,6 +139,7 @@ export function createShell(root) {
   subscribe((type) => {
     if (['auth', 'data', 'profile', 'progress', 'activity'].includes(type)) {
       drawHud();
+      drawPhone();
       drawTabs();
       drawUser();
       drawPath();
@@ -140,6 +157,7 @@ export function createShell(root) {
       win.dataset.section = section;
       drawStatus();
       drawHud();
+      drawPhone();
       drawTabs();
       drawUser();
       drawPath();

@@ -14,6 +14,7 @@ import { renderChapter } from './views/chapter.js';
 import { renderReview } from './views/review.js';
 import { render as renderSettings } from './views/settings.js';
 import { render as renderAdmin } from './views/admin.js';
+import { onPhoneChange } from './ui/phone.js';
 
 const ROUTES = [
   { re: /^\/$/, section: 'home', auth: false, render: () => renderHome() },
@@ -90,6 +91,10 @@ export function startRouter(shell) {
   window.addEventListener('hashchange', render);
   subscribe((type) => {
     if (type === 'auth') render();
+  });
+  // The other screens follow phone mode themselves; the menu's "continue" line is built once.
+  onPhoneChange(() => {
+    if (shell.main.querySelector('.home')) render();
   });
   render();
 }

@@ -13,6 +13,7 @@ import { continueTarget, questionTotals } from '../data/stats.js';
 import { computeXp } from '../data/xp.js';
 import { chapterLabel } from '../content/catalog-index.js';
 import { toUserMessage } from '../data/errors.js';
+import { phoneTarget } from '../ui/phone.js';
 
 function hero() {
   return h('div', { class: 'hero' },
@@ -36,7 +37,7 @@ function rankLine() {
 
 function menuItems(signedIn, toggleAbout) {
   if (signedIn) {
-    const target = continueTarget(store.chapters, store.questions);
+    const target = phoneTarget(continueTarget(store.chapters, store.questions));
     const t = questionTotals(store.questions);
     return [
       {

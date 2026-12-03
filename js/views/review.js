@@ -10,6 +10,7 @@ import { questionTotals } from '../data/stats.js';
 import { allChapters, chapterLabel, getCourse } from '../content/catalog-index.js';
 import { loadChapter } from '../content/loader.js';
 import { toUserMessage } from '../data/errors.js';
+import { hidesCode, isCode, onPhoneChange, codeWaitingLine } from '../ui/phone.js';
 
 const TABS = {
   flagged: { label: 'מסומנות לחזרה', test: (r) => r.flagged, empty: ['ls review/flagged', 'אין שאלות מסומנות. סמן שאלה עם ⚐ כדי לחזור אליה כאן.'] },
@@ -46,20 +47,29 @@ export function renderReview({ tab }) {
     }
     try {
       const groups = [];
+      let hiddenCode = 0;
       for (const ch of order) {
         const ids = byChapter.get(ch.id);
         if (!ids) continue;
         const parsed = await loadChapter(ch.id);
-        const qs = parsed.questions.filter((q) => ids.includes(q.id));
-        const orphans = ids.filter((qid) => !qs.some((q) => q.id === qid));
+        const all = parsed.questions.filter((q) => ids.includes(q.id));
+        const orphans = ids.filter((qid) => !all.some((q) => q.id === qid));
+        const qs = hidesCode() ? all.filter((q) => !isCode(q)) : all;
+        hiddenCode += all.length - qs.length;
+        if (!qs.length && !orphans.length) continue; // only code here: it waits for the computer
         groups.push(h('section', { class: 'review-group' },
           h('h2', { class: 'review-group-title' },
             h('a', { href: `#/chapter/${ch.id}` }, `${getCourse(ch.courseId).short} · ${chapterLabel(ch)}: ${ch.title}`),
-            h('span', { class: 'filter-count', dir: 'ltr' }, String(ids.length))),
+            h('span', { class: 'filter-count', dir: 'ltr' }, String(qs.length))),
           qs.map((q) => questionCard(q)),
           orphans.length ? h('p', { class: 'fineprint', dir: 'ltr' }, `(${orphans.join(', ')}: removed from content)`) : null));
       }
-      body.replaceChildren(...groups);
+      const line = codeWaitingLine(hiddenCode);
+      if (!groups.length && line) {
+        body.replaceChildren(line, h('p', { class: 'q-none' }, 'כל מה שיש כאן הוא תרגילי קוד, והם מחכים במחשב.'));
+      } else {
+        body.replaceChildren(line || '', ...groups);
+      }
     } catch (e) {
       body.replaceChildren(errorState(toUserMessage(e), drawBody));
     }
@@ -78,5 +88,14 @@ export function renderReview({ tab }) {
   const unsubscribe = subscribe((type) => {
     if (type === 'progress' || type === 'data') drawTabs();
   });
-  return { el, title: 'חזרה', path: `~/gamma/review/${active}`, destroy: unsubscribe };
+  const unPhone = onPhoneChange(drawBody);
+  return {
+    el,
+    title: 'חזרה',
+    path: `~/gamma/review/${active}`,
+    destroy() {
+      unsubscribe();
+      unPhone();
+    },
+  };
 }
