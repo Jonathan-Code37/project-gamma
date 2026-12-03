@@ -184,7 +184,7 @@ export function renderChapter({ id }, query = {}) {
 
   loadChapter(id).then((p) => {
     parsed = p;
-    if (p.intro) introSlot.replaceChildren(panel({ title: 'לפני שמתחילים', icon: 'i' }, rich(p.intro)));
+    if (p.intro) introSlot.replaceChildren(panel({ title: 'הקדמה', icon: 'i' }, rich(p.intro)));
     if (p.faq.length) {
       faqSlot.replaceChildren(panel({ title: 'שאלות נפוצות', icon: '?' },
         h('div', { class: 'faq' }, p.faq.map((f) => h('details', { class: 'faq-item' },
