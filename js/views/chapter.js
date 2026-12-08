@@ -124,9 +124,9 @@ export function renderChapter({ id }, query = {}) {
   function drawPhoneLine() {
     const code = parsed ? parsed.questions.filter(isCode) : [];
     const open = code.filter((q) => questionStatus(store.questions.get(q.id)) !== 'solved').length;
-    phoneSlot.replaceChildren(code.length
-      ? codeWaitingLine(open, { allSolvedText: 'כל תרגילי הקוד בפרק נפתרו ✓' })
-      : '');
+    // codeWaitingLine is null off the phone; replaceChildren(null) would print the word "null"
+    phoneSlot.replaceChildren((code.length
+      && codeWaitingLine(open, { allSolvedText: 'כל תרגילי הקוד בפרק נפתרו ✓' })) || '');
   }
 
   function drawQuestions() {
