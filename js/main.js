@@ -1,10 +1,13 @@
 /**
- * Project Gamma: entry point. Builds the terminal shell, shows a short boot
- * log while the session is restored, then hands over to the router.
+ * Project Gamma: entry point. Builds both frames (Gamma's terminal and the
+ * dapar trainer's), shows a short boot screen in the one this device used
+ * last while the session is restored, then hands over to the router.
  */
 import { h } from './ui/dom.js';
 import { createShell } from './ui/shell.js';
-import { startRouter } from './router.js';
+import { createDaparShell } from './dapar/shell.js';
+import { startRouter, showApp } from './router.js';
+import { appOfHash, lastApp } from './apps.js';
 import { openRecoveryDialog } from './ui/dialogs.js';
 import { errorState } from './ui/widgets.js';
 import { log } from './ui/bus.js';
@@ -26,9 +29,14 @@ async function boot() {
     return;
   }
 
-  const shell = createShell(root);
+  // Opening the bare address goes back to the course this device used last
+  // (the router still sends an account only where it is allowed).
+  if (!location.hash && lastApp() === 'dapar') history.replaceState(null, '', `${location.pathname}${location.search}#/dapar`);
+  const shells = { gamma: createShell(root), dapar: createDaparShell() };
+  const bootApp = appOfHash(location.hash);
+  const shell = showApp(bootApp, shells, root);
   const bootLog = h('div', { class: 'boot', dir: 'ltr', role: 'status' });
-  shell.main.replaceChildren(bootLog);
+  shell.main.replaceChildren(bootApp === 'dapar' ? h('p', { class: 'dp-boot', role: 'status' }, 'טוען…') : bootLog);
   const line = (lvl, text) => bootLog.append(h('p', { class: 'boot-line' },
     h('span', { class: `boot-tag lvl-${lvl}` }, lvl === 'ok' ? '[  OK  ]' : `[ ${lvl.toUpperCase().padEnd(4, ' ')} ]`),
     ' ', text));
@@ -51,7 +59,7 @@ async function boot() {
   if (store.dataError) log('err', toUserMessage(store.dataError));
 
   startXpFeed();
-  startRouter(shell);
+  startRouter({ root, shells });
   if (store.recovery) openRecoveryDialog();
   subscribe((type) => {
     if (type === 'recovery') openRecoveryDialog();

@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { COURSES, TRACKS, TAGS } from '../content/catalog.js';
+import { DAPAR_SECTIONS } from '../content/dapar/catalog.js';
 import { parseChapter, CHAPTER_ID_RE } from '../js/content/parse.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,6 +67,21 @@ for (const [id, track] of Object.entries(TRACKS)) {
   const weeks = track.courses.flatMap((cid) => COURSES.find((c) => c.id === cid)?.chapters || []).reduce((n, c) => n + c.weeks, 0);
   console.log(`  · track ${id}: ${weeks} שבועות × ${track.hoursPerWeek} ש׳ = ${weeks * track.hoursPerWeek} שעות`);
 }
+
+// ---------------------------------------------------------------- dapar
+// The dapar trainer's sections (content/dapar/catalog.js). Ids are permanent: progress is keyed by them.
+section('dapar');
+const daparIds = new Set();
+DAPAR_SECTIONS.forEach((sec, i) => {
+  const where = `dapar/${sec.id}`;
+  if (!/^dapar-\d{2}$/.test(sec.id)) error(where, 'מזהה חלק לא תקין (צריך dapar-NN)');
+  if (daparIds.has(sec.id)) error(where, 'מזהה חלק כפול');
+  daparIds.add(sec.id);
+  if (sec.num !== i + 1 || Number(sec.id.slice(6)) !== sec.num) error(where, `num=${sec.num} לא תואם למזהה או למקום ברשימה`);
+  for (const key of ['title', 'blurb']) if (!sec[key]) error(where, `חסר ${key}`);
+  if (typeof sec.ready !== 'boolean') error(where, 'ready צריך להיות true או false');
+});
+console.log(`  · ${DAPAR_SECTIONS.length} חלקים, ${DAPAR_SECTIONS.filter((x) => x.ready).length} פתוחים`);
 
 // ---------------------------------------------------------------- content
 section('content');
@@ -147,6 +163,14 @@ for (const f of files) {
   if (!TEXT.test(f) || rel(f).startsWith('vendor/')) continue;
   const buf = await readFile(f);
   if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) error(rel(f), 'מתחיל ב-BOM (שומר עם UTF-8 בלי BOM)');
+}
+// Every url() in the CSS (the self-hosted fonts) must point at a real file.
+for (const f of files.filter((x) => x.endsWith('.css') && !rel(x).startsWith('vendor/'))) {
+  const css = await readFile(f, 'utf8');
+  for (const m of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
+    if (/^(data:|https?:|#)/.test(m[1])) continue;
+    if (!(await exists(path.resolve(path.dirname(f), m[1])))) error(rel(f), `קובץ חסר: ${m[1]}`);
+  }
 }
 const jsFiles = files.filter((f) => /\.(js|mjs)$/.test(f) && !rel(f).startsWith('vendor/'));
 for (const f of jsFiles) {

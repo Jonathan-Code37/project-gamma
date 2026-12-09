@@ -8,7 +8,7 @@ import { h } from '../ui/dom.js';
 import { pixelWord, mascot } from '../ui/pixel.js';
 import { authCard, focusLogin } from '../ui/auth-card.js';
 import { log } from '../ui/bus.js';
-import { store, isSignedIn, signOut, subscribe } from '../state.js';
+import { store, isSignedIn, hasCourse, signOut, subscribe } from '../state.js';
 import { continueTarget, questionTotals } from '../data/stats.js';
 import { computeXp } from '../data/xp.js';
 import { chapterLabel } from '../content/catalog-index.js';
@@ -48,6 +48,7 @@ function menuItems(signedIn, toggleAbout) {
       { label: 'דאשבורד', hint: 'התקדמות, XP ומשימות', href: '#/dashboard' },
       { label: 'קורסים', hint: 'רשתות א׳ · רשתות ב׳ · אסמבלי', href: '#/courses' },
       { label: 'חזרה', hint: t.review ? `${t.review} שאלות מחכות לך` : 'אין מה לחזור עליו', href: '#/review' },
+      hasCourse('dapar') ? { label: 'אימון דפ"ר', hint: 'מעבר לקורס הדפ"ר', href: '#/dapar' } : null,
       store.isAdmin ? { label: 'ניהול', hint: 'משתמשים והרשאות', href: '#/admin' } : null,
       { label: 'הגדרות', hint: 'פרופיל ותוכנית', href: '#/settings' },
       {

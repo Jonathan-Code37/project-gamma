@@ -18,7 +18,11 @@
 --     even a session that is already open. Emails cannot be changed, so a removed
 --     user cannot switch to another address on the list.
 --   * Admins (private.admins, set only from the SQL Editor) get a panel in the
---     site: list users, remove/restore/invite emails. Checked on the server.
+--     site: list users, remove/restore/invite emails, pick each email's courses.
+--     Checked on the server.
+--   * Courses (allowed_emails.courses): 'gamma' and/or 'dapar'. They decide what
+--     the site shows, nothing more: course content is public in the repo, and
+--     progress rows stay private per user (RLS) whatever the courses are.
 --   * Every table that gets RLS also gets an explicit grant/revoke. RLS without a
 --     grant yields "permission denied"; a grant without RLS yields a leak.
 -- =====================================================================
@@ -37,12 +41,25 @@ create table if not exists public.profiles (
   created_at   timestamptz not null default now()
 );
 
--- Who may sign up. No API access at all: edit it only from the SQL Editor.
+-- Who may sign up. No API access at all: edit it only from the SQL Editor
+-- (or through the admin functions in section 3b).
 create table if not exists public.allowed_emails (
   email    text primary key check (email = lower(email) and position('@' in email) > 1),
   note     text,
   added_at timestamptz not null default now()
 );
+
+-- Which courses this email sees: 'gamma' (networks + assembly) and/or 'dapar'
+-- (the dapar trainer). Rows that existed before this column get {gamma}, which
+-- is exactly what every account saw until then. This only decides what the site
+-- shows: the course content itself is public in the repo either way.
+-- Adding a course id later: update this check, private.clean_courses() and js/apps.js.
+alter table public.allowed_emails add column if not exists courses text[] not null default '{gamma}';
+alter table public.allowed_emails drop constraint if exists allowed_emails_courses_check;
+alter table public.allowed_emails add constraint allowed_emails_courses_check
+  check (cardinality(courses) between 1 and 2
+         and courses <@ array['gamma', 'dapar']::text[]
+         and array_position(courses, null) is null);
 
 -- A row exists once a chapter is started; "not started" = no row.
 create table if not exists public.chapter_progress (
@@ -240,6 +257,22 @@ as $$
     ' {2,}', ' ', 'g'));
 $$;
 revoke execute on function private.clean_display_name(text) from public, anon, authenticated;
+
+-- Course lists: drop NULLs and duplicates, sort. Returns NULL when anything
+-- is not a known course id or nothing is left, so callers reject it.
+create or replace function private.clean_courses(p text[])
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when p is null or exists (select 1 from unnest(p) c where c is not null and c not in ('gamma', 'dapar'))
+      then null
+    else (select array_agg(distinct c order by c) from unnest(p) c where c is not null)
+  end;
+$$;
+revoke execute on function private.clean_courses(text[]) from public, anon, authenticated;
 
 
 -- ---------------------------------------------------------------------
@@ -485,6 +518,30 @@ grant execute on function public.reset_my_progress()              to authenticat
 
 
 -- ---------------------------------------------------------------------
+-- 3a. Which courses the caller sees
+--     The site reads this once after sign-in and shows only these courses.
+--     Answers only about the caller. A removed account gets an empty list.
+-- ---------------------------------------------------------------------
+
+create or replace function public.my_courses()
+returns text[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select a.courses
+    from auth.users u
+    join public.allowed_emails a on a.email = lower(u.email)
+    where u.id = (select auth.uid())
+  ), '{}'::text[]);
+$$;
+revoke execute on function public.my_courses() from public, anon;
+grant  execute on function public.my_courses() to authenticated;
+
+
+-- ---------------------------------------------------------------------
 -- 3b. Admin panel (#/admin in the site)
 --     Who is an admin lives in private.admins, which the API cannot reach:
 --     it is filled only from the SQL Editor (see section 5). Every admin
@@ -508,6 +565,14 @@ create table if not exists private.admin_log (
   email    text not null,
   note     text
 );
+
+-- 'courses' = the course list of an allowed email was changed. The courses
+-- column keeps the list on every log line, so restoring a removed email
+-- brings its courses back too.
+alter table private.admin_log add column if not exists courses text[];
+alter table private.admin_log drop constraint if exists admin_log_action_check;
+alter table private.admin_log add constraint admin_log_action_check
+  check (action in ('add', 'remove', 'restore', 'courses'));
 
 alter table private.admins    enable row level security;
 alter table private.admin_log enable row level security;
@@ -588,6 +653,10 @@ begin
            'note',             coalesce(a.note, (select l.note from private.admin_log l
                                                  where l.email = e.email and l.note is not null
                                                  order by l.at desc limit 1)),
+           -- A removed email shows the courses it had, which a restore brings back.
+           'courses',          coalesce(a.courses, (select l.courses from private.admin_log l
+                                                    where l.email = e.email and l.courses is not null
+                                                    order by l.at desc limit 1)),
            'added_at',         a.added_at,
            'user_id',          acc.id,
            'username',         acc.username,
@@ -613,7 +682,7 @@ begin
   left join accounts acc on acc.email = e.email;
 
   select coalesce(jsonb_agg(jsonb_build_object(
-           'at', l.at, 'action', l.action, 'email', l.email, 'note', l.note
+           'at', l.at, 'action', l.action, 'email', l.email, 'note', l.note, 'courses', l.courses
          ) order by l.at desc), '[]'::jsonb)
   into v_log
   from (select * from private.admin_log order by at desc limit 40) l;
@@ -625,24 +694,33 @@ $$;
 -- Adds an email to the allowlist (invite, or restore a removed account) or takes
 -- it off (remove: instant, even for an open session). Admins cannot be removed
 -- from here, so the owner can never lock himself out by a misclick.
-create or replace function public.admin_set_access(p_email text, p_allowed boolean, p_note text default null)
+-- p_courses (invite only): which courses the new email sees. Left out: a restore
+-- brings back the courses it had, a new invite gets {gamma}.
+-- The 3-argument version from before course access is dropped first: two
+-- overloads that both fit a 3-argument call would make the API refuse to pick.
+drop function if exists public.admin_set_access(text, boolean, text);
+
+create or replace function public.admin_set_access(p_email text, p_allowed boolean, p_note text default null,
+                                                   p_courses text[] default null)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_email  text := lower(trim(p_email));
-  v_note   text := nullif(trim(p_note), '');
-  v_had    boolean;
-  v_action text;
+  v_email   text := lower(trim(p_email));
+  v_note    text := nullif(trim(p_note), '');
+  v_courses text[] := private.clean_courses(p_courses);
+  v_had     boolean;
+  v_action  text;
 begin
   perform private.require_admin();
   if v_email is null
      or char_length(v_email) > 254
      or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
      or p_allowed is null
-     or char_length(coalesce(v_note, '')) > 60 then
+     or char_length(coalesce(v_note, '')) > 60
+     or (p_courses is not null and v_courses is null) then
     raise exception 'invalid arguments' using errcode = '22023';
   end if;
 
@@ -660,7 +738,12 @@ begin
     v_note := coalesce(v_note, (select l.note from private.admin_log l
                                 where l.email = v_email and l.note is not null
                                 order by l.at desc limit 1));
-    insert into public.allowed_emails (email, note) values (v_email, v_note);
+    v_courses := coalesce(v_courses,
+                          private.clean_courses((select l.courses from private.admin_log l
+                                                 where l.email = v_email and l.courses is not null
+                                                 order by l.at desc limit 1)),
+                          '{gamma}');
+    insert into public.allowed_emails (email, note, courses) values (v_email, v_note, v_courses);
   else
     if exists (select 1 from auth.users u join private.admins ad on ad.user_id = u.id
                where lower(u.email) = v_email) then
@@ -670,21 +753,60 @@ begin
       return jsonb_build_object('email', v_email, 'allowed', false, 'changed', false);
     end if;
     v_action := 'remove';
-    delete from public.allowed_emails where email = v_email returning note into v_note;
+    delete from public.allowed_emails where email = v_email returning note, courses into v_note, v_courses;
   end if;
 
-  insert into private.admin_log (admin_id, action, email, note)
-  values ((select auth.uid()), v_action, v_email, v_note);
-  return jsonb_build_object('email', v_email, 'allowed', p_allowed, 'changed', true, 'action', v_action);
+  insert into private.admin_log (admin_id, action, email, note, courses)
+  values ((select auth.uid()), v_action, v_email, v_note, v_courses);
+  return jsonb_build_object('email', v_email, 'allowed', p_allowed, 'changed', true, 'action', v_action,
+                            'courses', v_courses);
 end;
 $$;
 
-revoke execute on function public.am_i_admin()                          from public, anon;
-revoke execute on function public.admin_overview()                      from public, anon;
-revoke execute on function public.admin_set_access(text, boolean, text) from public, anon;
-grant  execute on function public.am_i_admin()                          to authenticated;
-grant  execute on function public.admin_overview()                      to authenticated;
-grant  execute on function public.admin_set_access(text, boolean, text) to authenticated;
+-- Changes which courses an allowed email sees (at least one: taking someone out
+-- of the site is "remove" above). Takes effect at their next page load. Their
+-- progress in a hidden course is kept, so ticking it again brings it all back.
+create or replace function public.admin_set_courses(p_email text, p_courses text[])
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email   text := lower(trim(p_email));
+  v_courses text[] := private.clean_courses(p_courses);
+  v_n       integer;
+begin
+  perform private.require_admin();
+  if v_email is null
+     or char_length(v_email) > 254
+     or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+     or v_courses is null then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.allowed_emails a where a.email = v_email) then
+    raise exception 'email is not on the allowlist' using errcode = 'P0002';
+  end if;
+
+  update public.allowed_emails set courses = v_courses
+  where email = v_email and courses is distinct from v_courses;
+  get diagnostics v_n = row_count;
+  if v_n > 0 then
+    insert into private.admin_log (admin_id, action, email, courses)
+    values ((select auth.uid()), 'courses', v_email, v_courses);
+  end if;
+  return jsonb_build_object('email', v_email, 'courses', v_courses, 'changed', v_n > 0);
+end;
+$$;
+
+revoke execute on function public.am_i_admin()                                  from public, anon;
+revoke execute on function public.admin_overview()                              from public, anon;
+revoke execute on function public.admin_set_access(text, boolean, text, text[]) from public, anon;
+revoke execute on function public.admin_set_courses(text, text[])               from public, anon;
+grant  execute on function public.am_i_admin()                                  to authenticated;
+grant  execute on function public.admin_overview()                              to authenticated;
+grant  execute on function public.admin_set_access(text, boolean, text, text[]) to authenticated;
+grant  execute on function public.admin_set_courses(text, text[])               to authenticated;
 
 
 -- ---------------------------------------------------------------------
@@ -795,6 +917,11 @@ on conflict (id) do nothing;
 --   ('you@example.com',    'owner'),
 --   ('friend@example.com', 'friend')
 -- on conflict (email) do nothing;
+--
+-- Courses: a new email sees {gamma} unless you say otherwise. Only the dapar trainer,
+-- or both (the admin panel has a checkbox for each):
+-- insert into public.allowed_emails (email, note, courses) values ('friend2@example.com', 'dapar', '{dapar}');
+-- update public.allowed_emails set courses = '{dapar,gamma}' where email = 'you@example.com';
 --
 -- Remove someone. Takes effect at once, also for a session that is open right now:
 -- they see no data and every save fails. Their rows stay in the database (hidden),

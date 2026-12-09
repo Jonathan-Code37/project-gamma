@@ -17,11 +17,12 @@ index.html
        ├─ js/state.js      store + actions (recordAnswer, setFlag, …) + אירועים
        │    └─ js/data/backend.js → supabase-backend.js | local-backend.js
        ├─ js/router.js     #/… → views/*.js  (מסכים מוגנים מפנים לתפריט אם לא מחוברים)
-       └─ js/ui/shell.js   חלון טרמינל: title bar, top bar, view, console
+       ├─ js/ui/shell.js   חלון טרמינל של גמא: title bar, top bar, view, console
+       └─ js/dapar/shell.js המסגרת של אימון דפ"ר (נייר ומנילה). הנתב מחליף בין שתי המסגרות
 ```
 
 - **שני backends עם אותו ממשק.** ‏`supabase-backend.js` כשיש מפתחות ב-`js/config.js`, ו-`local-backend.js` (localStorage) כשאין. ה-backend המקומי מחקה את כללי הפונקציות של ה-SQL, ולכן הממשק מתנהג אותו דבר בשני המצבים. ב-localhost, ‏`?local=1` מכריח מצב מקומי.
-- **אירועי store:** `auth`, ‏`data`, ‏`progress`, ‏`activity`, ‏`profile`, ‏`recovery`. מסך שנרשם לאירועים מחזיר `destroy()`, והנתב קורא לה במעבר מסך.
+- **אירועי store:** `auth`, ‏`data`, ‏`progress`, ‏`activity`, ‏`profile`, ‏`recovery`, ‏`courses`. מסך שנרשם לאירועים מחזיר `destroy()`, והנתב קורא לה במעבר מסך.
 - **קריאות מ-Supabase:** `select` ישיר מהטבלאות (RLS מחזיר רק שורות של המשתמש). **כתיבות:** רק דרך RPC.
 
 ## תוכן
@@ -37,7 +38,7 @@ index.html
 | טבלה | מה יש בה | מפתח |
 |---|---|---|
 | `profiles` | שם משתמש, שם תצוגה, תאריך התחלת תוכנית | `id` = ‏`auth.users.id` |
-| `allowed_emails` | מי מורשה להירשם | `email` |
+| `allowed_emails` | מי מורשה להירשם, ולאילו קורסים (`courses`: ‏`{gamma}`, ‏`{dapar}` או שניהם) | `email` |
 | `chapter_progress` | `in_progress` / `completed` + זמנים (אין שורה = לא התחיל) | `(user_id, chapter_id)` |
 | `question_progress` | ניסיונות, נכון/שגוי, תוצאה אחרונה, מסומנת לחזרה | `(user_id, question_id)` |
 | `activity_events` | יומן אירועים (append-only) | `id` |
@@ -46,7 +47,9 @@ index.html
 **פונקציות כתיבה (SECURITY DEFINER, ‏`search_path = ''`, תמיד `auth.uid()`):**
 `record_answer` · `set_flag` · `set_chapter_status` · `update_profile` · `reset_my_progress`
 
-**פונקציות ניהול (רק למי שב-`private.admins`):** `am_i_admin` · `admin_overview` · `admin_set_access`
+**קריאה:** `my_courses` מחזירה את הקורסים של המשתמש עצמו בלבד (חשבון שהוסר: `{}`).
+
+**פונקציות ניהול (רק למי שב-`private.admins`):** `am_i_admin` · `admin_overview` · `admin_set_access(email, allowed, note, courses)` · `admin_set_courses`
 
 **טריגרים על `auth.users`:**
 - `enforce_signup_allowlist` (before insert) דוחה מייל שלא ב-`allowed_emails`.
@@ -68,7 +71,7 @@ index.html
 - **אובייקטים עתידיים נעולים:** ‏`alter default privileges` מבטל את ה-EXECUTE האוטומטי ל-PUBLIC ואת ההרשאות האוטומטיות של Supabase ל-`anon`/`authenticated`. פונקציה או טבלה חדשה לא נגישות מהדפדפן עד שנותנים להן הרשאה במפורש.
 - **מגבלה יומית:** ‏`private.enforce_daily_quota` עוצר אחרי 1500 פעולות ב-24 שעות למשתמש (קוד `54000`), כדי שסקריפט לא ימלא את 500MB של התוכנית החינמית. הסכמה `private` לא חשופה ב-API.
 - **סיסמאות:** לפחות 8 תווים עם אותיות וספרות, נאכף ב-Supabase Auth ונבדק גם בדפדפן (`passwordProblem` ב-`errors.js`).
-- `tools/check.mjs` נכשל אם יש ב-`js/config.js` מפתח `service_role`/`secret`, אם ה-CSP לא כולל את כתובת ה-Supabase מ-`config.js` או את Trusted Types, ואם יש בקוד `innerHTML` וחבריו.
+- `tools/check.mjs` נכשל אם יש ב-`js/config.js` מפתח `service_role`/`secret`, אם ה-CSP לא כולל את כתובת ה-Supabase מ-`config.js` או את Trusted Types, אם יש בקוד `innerHTML` וחבריו, אם `url()` ב-CSS מצביע על קובץ שלא קיים, ואם המזהים ב-`content/dapar/catalog.js` לא תקינים.
 
 ## הגדרות שנקבעו
 
@@ -77,6 +80,27 @@ index.html
 - **אחוז התקדמות** = פרקים שהושלמו מתוך כל הפרקים, בלי פרקי עזר (מילון, פקודות).
 - **קצב:** שבועות מאז `plan_start` מול סכום השבועות של הפרקים שהושלמו, לכל מסלול (רשתות, אסמבלי).
 - **שאלה אמריקאית שגויה** אומרת רק "לא נכון". לא מסמנת את התשובה הנכונה ולא פותחת הסבר, אלא אם המשתמש לוחץ על "הצג".
+
+## שני קורסים באתר אחד: גמא ואימון דפ"ר
+
+אותה כתובת, אותה התחברות, ושני "אתרים" שונים לגמרי במראה.
+
+- **מי רואה מה:** ‏`allowed_emails.courses`. המנהל מסמן בפאנל הניהול תיבה לכל קורס (גם בהזמנה). אי אפשר להוריד את הקורס האחרון: כדי להוציא מישהו מהאתר יש "הרחק". הרחקה והחזרה שומרות את רשימת הקורסים (`private.admin_log.courses`), וכל שינוי נרשם ביומן (`courses`).
+- **זה לא סוד:** התוכן של שני הקורסים נמצא בריפו הציבורי. הרשימה קובעת רק מה מוצג. ההגנה האמיתית נשארת ה-RLS על ההתקדמות, והפונקציות של המנהל.
+- **בדפדפן:** ‏`store.courses` נטען יחד עם הפרופיל (`my_courses`). פרקי גמא נטענים רק למי שיש לו גמא. אם הפונקציה עוד לא קיימת במסד (האתר עלה לפני שהורץ ה-SQL), האתר מתייחס לכולם כ-`['gamma']`, ופאנל הניהול מסתיר את התיבות.
+- **בנתב:** לכל מסך יש `app` (‏`gamma` או `dapar`). ‏`showApp` מחליף את המסגרת (`attach()`), ומעדכן את `body[data-app]` ואת `theme-color`. מי שיש לו רק דפ"ר ופותח מסך של גמא מועבר ל-`#/dapar`. מי שיש לו רק גמא ופותח את `#/dapar` מועבר ל-`#/`. מסך הניהול פתוח למנהל בכל מקרה.
+- **כפתור מעבר** מופיע רק למי שיש לו יותר מקורס אחד: "החלפת קורס" בשורה העליונה של גמא, ו"קורסים" בתפריט של הדפ"ר. מי שיש לו רק דפ"ר רואה רק את החשבון שלו, ולא יודע שגמא קיים.
+- **מסך פתיחה:** ‏`js/apps.js` זוכר ב-localStorage (`gamma.app`) את הקורס האחרון. כתובת בלי `#` נפתחת בו, ומסך הטעינה מתאים לו, כדי שמי שנכנס לדפ"ר לא יראה הבהוב של הטרמינל.
+- **חלקי הדפ"ר:** ‏`content/dapar/catalog.js`. מזהים קבועים (`dapar-01`…), וההתקדמות תישמר לפיהם. `ready: false` מוצג "בקרוב". השאלות מקוריות; האתר הרשמי "מתגייסים" משמש רק לפורמט.
+
+## עיצוב הדפ"ר (`css/dapar.css`)
+
+עיצוב "שילוב 4", שאושר ב-9 בדצמבר 2026: הפריסה של כיוון A בצבעים של כיוון C. הלוח: https://claude.ai/artifact/V4ruR9fTVtxni4SzyjhQvH
+
+- כל הכללים תחת `body[data-app="dapar"]`, כך שהמראה של גמא לא משתנה. הקובץ מגדיר מחדש את המשתנים המשותפים (`--bg-*`, ‏`--text*`, ‏`--accent*`), ולכן גם טופסי ההתחברות והחלונות הקופצים נצבעים לבד.
+- **צבעים:** פס עליון במנילה `#B89B63` עם קו אדום `#A8362A`, נייר `#E9DDBF`, כרטיסים `#F6EFDC`, דיו `#2A2418`. כל צבע טקסט לפחות 4.5:1 על הנייר.
+- **גופנים** (מאוחסנים באתר, רישיון OFL): ‏Karantina לכותרות, למספרים ולטיימר, ו-Heebo לטקסט.
+- כפתור ראשי: דיו עם קו אדום למטה. פינות מרובעות, בלי צללים מטושטשים.
 
 ## עיצוב: שכבת הארקייד (`css/arcade.css`)
 
@@ -111,6 +135,10 @@ index.html
 |---|---|
 | `js/config.js` | כתובת ומפתח ציבורי של Supabase, גרסה, אזור זמן |
 | `js/state.js` | store, טעינה, פעולות, אירועים |
+| `js/apps.js` | שני הקורסים (גמא, דפ"ר), הקורס האחרון שנפתח |
+| `js/dapar/shell.js` + `home.js` | המסגרת של אימון דפ"ר ומסך החלקים |
+| `content/dapar/catalog.js` | חלקי מבחן הדפ"ר, לפי הסדר |
+| `css/dapar.css` | העיצוב של הדפ"ר |
 | `js/data/stats.js` | חישובים טהורים: רצף, שבוע, קצב, התקדמות, "המשך מאיפה שעצרת" |
 | `js/data/xp.js` | XP, דרגות ומשימות שבועיות (חישוב טהור) |
 | `js/ui/xp-feed.js` + `xp-widgets.js` | הודעות XP ביומן; פס מקוטע, דרגה, רשימת משימות |

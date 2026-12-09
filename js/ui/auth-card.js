@@ -228,29 +228,21 @@ function sessionCard(variant) {
       logout));
 }
 
-/** The full card for the main menu. Re-render it on 'auth' / 'data' events. */
-export function authCard() {
-  const box = h('section', { class: 'auth-card', 'aria-label': isSignedIn() ? 'החשבון שלי' : 'התחברות' });
-  const head = (text) => h('header', { class: 'auth-head', dir: 'ltr' },
-    h('span', { class: 'auth-prompt' }, '$ '), text, h('span', { class: 'cursor', 'aria-hidden': 'true' }));
-
-  if (isSignedIn()) {
-    mount(box, head('whoami'), sessionCard('full'));
-    return box;
-  }
-
+/**
+ * The sign-in / sign-up / reset-password forms with their tabs (demo mode: the
+ * username form). No frame: Gamma's card adds the terminal head, the dapar
+ * screen its own. onTab(tab) runs whenever the shown form changes.
+ */
+export function authForms({ onTab } = {}) {
   if (store.backend.kind === 'local') {
     const demo = demoForm();
-    mount(box, head('login --demo'), demo.form);
-    box.focusFirst = () => demo.first.focus();
-    return box;
+    return { nodes: [demo.form], focusFirst: () => demo.first.focus() };
   }
 
   const body = h('div', { class: 'auth-body' });
   const tabLogin = h('button', { type: 'button', class: 'auth-tab', role: 'tab' }, 'התחברות');
   const tabSignup = h('button', { type: 'button', class: 'auth-tab', role: 'tab' }, 'הרשמה');
   const tabs = h('div', { class: 'auth-tabs', role: 'tablist', 'aria-label': 'התחברות או הרשמה' }, tabLogin, tabSignup);
-  const title = h('span');
   let active = null;
 
   function show(tab) {
@@ -262,7 +254,7 @@ export function authCard() {
       built.forgot.addEventListener('click', () => show('reset'));
     }
     active = built;
-    title.textContent = tab === 'signup' ? 'signup' : (tab === 'reset' ? 'reset-password' : 'login');
+    onTab?.(tab);
     tabLogin.setAttribute('aria-selected', String(tab !== 'signup'));
     tabSignup.setAttribute('aria-selected', String(tab === 'signup'));
     tabs.hidden = tab === 'reset';
@@ -270,13 +262,37 @@ export function authCard() {
   }
   tabLogin.addEventListener('click', () => show('login'));
   tabSignup.addEventListener('click', () => show('signup'));
-
-  mount(box, head(title), tabs, body);
   show(requestedTab === 'signup' ? 'signup' : 'login');
-  box.focusFirst = (tab) => {
-    if (tab && tab !== 'login' && tab !== 'signup') return;
-    if (tab) show(tab);
-    active?.first.focus();
+
+  return {
+    nodes: [tabs, body],
+    focusFirst(tab) {
+      if (tab && tab !== 'login' && tab !== 'signup') return;
+      if (tab) show(tab);
+      active?.first.focus();
+    },
   };
+}
+
+/** The full card for the main menu. Re-render it on 'auth' / 'data' events. */
+export function authCard() {
+  const box = h('section', { class: 'auth-card', 'aria-label': isSignedIn() ? 'החשבון שלי' : 'התחברות' });
+  const head = (text) => h('header', { class: 'auth-head', dir: 'ltr' },
+    h('span', { class: 'auth-prompt' }, '$ '), text, h('span', { class: 'cursor', 'aria-hidden': 'true' }));
+
+  if (isSignedIn()) {
+    mount(box, head('whoami'), sessionCard('full'));
+    return box;
+  }
+
+  const title = h('span');
+  const forms = authForms({
+    onTab: (tab) => {
+      title.textContent = tab === 'signup' ? 'signup' : (tab === 'reset' ? 'reset-password' : 'login');
+    },
+  });
+  if (store.backend.kind === 'local') title.textContent = 'login --demo';
+  mount(box, head(title), ...forms.nodes);
+  box.focusFirst = forms.focusFirst;
   return box;
 }

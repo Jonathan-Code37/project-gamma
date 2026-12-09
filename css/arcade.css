@@ -104,6 +104,15 @@
 .user-chip:hover, .user-menu[open] .user-chip { --pxc: var(--accent); }
 .user-menu-pop { --pxc: var(--line-strong); border: 0; box-shadow: var(--px2), var(--shadow-win); }
 
+/* course switcher: only for accounts with more than one course (js/ui/shell.js, js/apps.js) */
+.topbar-switch { flex: none; }
+.app-switch-btn { gap: 7px; padding: 6px 10px; color: var(--text-dim); font-size: var(--fs-xs); font-weight: 600; }
+.app-switch-btn:hover, .app-switch[open] .app-switch-btn { color: var(--text); }
+.app-switch-item { display: flex; flex-direction: column; gap: 1px; border-inline-start: 3px solid transparent; }
+.app-switch-item[aria-current="page"] { border-inline-start-color: var(--accent); background: var(--accent-deeper); }
+.app-switch-title { font-weight: 600; }
+.app-switch-hint { color: var(--text-mute); font-size: var(--fs-xs); }
+
 /* ---------- buttons, inputs ---------- */
 .btn { --pxc: var(--line-strong); border: 0; box-shadow: var(--px2); }
 .btn:hover { --pxc: var(--accent); }
@@ -522,6 +531,29 @@
 
 .admin-invite { display: grid; gap: 14px; }
 .admin-foot { margin-top: 4px; }
+
+/* course checkboxes: on each admin row and in the invite form */
+.player-courses { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 4px; font-size: var(--fs-xs); }
+.course-field { min-width: 0; margin: 0; padding: 0; border: 0; }
+.course-field > legend { float: none; padding: 0; margin-bottom: 6px; }
+.course-picks { display: flex; flex-wrap: wrap; gap: 10px; }
+.course-pick {
+  --pxc: var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 10px;
+  box-shadow: var(--px2);
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+.course-picks .course-pick { min-height: 40px; padding: 6px 12px; font-size: var(--fs-sm); }
+.course-pick:hover { --pxc: var(--accent); color: var(--text); }
+.course-pick:has(.course-box:checked) { --pxc: var(--accent); background: var(--accent-deeper); color: var(--text); }
+.course-pick:has(.course-box:disabled) { cursor: not-allowed; }
+.course-box { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   .player-online .dot { animation: none; }

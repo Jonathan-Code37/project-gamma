@@ -8,6 +8,7 @@
  */
 import { dayKey, todayKey, addDays } from '../util/dates.js';
 import { AppError } from './errors.js';
+import { APP_IDS, cleanCourses } from '../apps.js';
 
 const KEY = 'gamma.local.v1';
 const QID = /^[a-z]{2,8}-[0-9]{2}\.q[0-9]{2,3}$/;
@@ -35,6 +36,15 @@ function newId() {
 
 const nowIso = () => new Date().toISOString();
 const invalid = () => new AppError('invalid', 'הנתונים לא תקינים.');
+// Demo accounts see both courses, so the switcher can be tried. `demo courses` changes it.
+const DEMO_COURSES = ['dapar', 'gamma'];
+
+/** Same rule as private.clean_courses: known ids only, at least one, else null. */
+function validCourses(list) {
+  if (!Array.isArray(list) || list.some((id) => id != null && !APP_IDS.includes(id))) return null;
+  const clean = cleanCourses(list);
+  return clean.length ? clean : null;
+}
 
 export function createLocalBackend() {
   let db = load();
@@ -95,6 +105,7 @@ export function createLocalBackend() {
           chapters: {},
           events: [],
           seq: 0,
+          courses: [...DEMO_COURSES],
         };
         db.users[id] = u;
       }
@@ -236,6 +247,21 @@ export function createLocalBackend() {
       save();
     },
 
+    async myCourses() {
+      const u = requireUser();
+      return [...(u.courses || DEMO_COURSES)];
+    },
+
+    /** Demo only (`demo courses gamma|dapar|both`): what a one-course account sees. */
+    async setDemoCourses(list) {
+      const u = requireUser();
+      const clean = validCourses(list);
+      if (!clean) throw invalid();
+      u.courses = clean;
+      save();
+      return [...clean];
+    },
+
     // ---- admin panel (demo): `demo admin` in the console turns it on ----
     // Made-up users (gamma.demo emails, one example.com test account), the same rules as admin_set_access.
 
@@ -254,11 +280,11 @@ export function createLocalBackend() {
       const me = `${u.profile.username}@gamma.demo`;
       db.admin = {
         allowed: [
-          { email: me, note: 'owner', added_at: ago(60 * 24 * 3) },
-          { email: 'dana.k@gamma.demo', note: 'חברה מהכיתה', added_at: ago(60 * 24 * 2) },
-          { email: 'itay.r@gamma.demo', note: 'itay', added_at: ago(60 * 24 * 2) },
-          { email: 'noa.b@gamma.demo', note: 'הזמנה', added_at: ago(60 * 5) },
-          { email: 'gamma.test1@example.com', note: 'test account', added_at: ago(60 * 24 * 2) },
+          { email: me, note: 'owner', added_at: ago(60 * 24 * 3), courses: [...(u.courses || DEMO_COURSES)] },
+          { email: 'dana.k@gamma.demo', note: 'חברה מהכיתה', added_at: ago(60 * 24 * 2), courses: ['gamma'] },
+          { email: 'itay.r@gamma.demo', note: 'itay', added_at: ago(60 * 24 * 2), courses: ['gamma'] },
+          { email: 'noa.b@gamma.demo', note: 'דפ"ר בלבד', added_at: ago(60 * 5), courses: ['dapar'] },
+          { email: 'gamma.test1@example.com', note: 'test account', added_at: ago(60 * 24 * 2), courses: ['gamma'] },
         ],
         accounts: [
           { email: me, id: u.profile.id, username: u.profile.username, display_name: u.profile.display_name, created_at: ago(60 * 24 * 3), last_sign_in_at: ago(3), last_activity_at: ago(4), answers: 41, solved: 22, chapters_done: 1, active_days_7: 3, is_admin: true },
@@ -267,7 +293,7 @@ export function createLocalBackend() {
           { email: 'gamma.test1@example.com', id: 'demo-test', username: 'gamma_test1', display_name: 'gamma_test1', created_at: ago(60 * 24 * 2), last_sign_in_at: ago(60 * 20), last_activity_at: ago(60 * 20), answers: 2, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
           { email: 'stranger@gamma.demo', id: 'demo-x', username: 'xx_hacker', display_name: 'xx_hacker', created_at: ago(60 * 24), last_sign_in_at: ago(60 * 23), last_activity_at: ago(60 * 23), answers: 3, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
         ],
-        log: [{ at: ago(60 * 22), action: 'remove', email: 'stranger@gamma.demo', note: 'link leaked' }],
+        log: [{ at: ago(60 * 22), action: 'remove', email: 'stranger@gamma.demo', note: 'link leaked', courses: ['gamma'] }],
       };
       save();
     },
@@ -280,10 +306,12 @@ export function createLocalBackend() {
       const users = emails.map((email) => {
         const allow = a.allowed.find((x) => x.email === email) || null;
         const acc = a.accounts.find((x) => x.email === email) || null;
+        const mine = acc?.id === u.profile.id;
         return {
           email,
           allowed: Boolean(allow),
           note: allow?.note ?? a.log.find((l) => l.email === email && l.note)?.note ?? null,
+          courses: (mine && allow ? u.courses : allow?.courses) ?? a.log.find((l) => l.email === email && l.courses)?.courses ?? null,
           added_at: allow?.added_at || null,
           user_id: acc?.id || null,
           username: acc?.username || null,
@@ -302,19 +330,22 @@ export function createLocalBackend() {
       return { users, log: a.log.slice(0, 40), now: nowIso() };
     },
 
-    async adminSetAccess(rawEmail, allowed, rawNote = null) {
+    async adminSetAccess(rawEmail, allowed, rawNote = null, rawCourses = null) {
       requireUser();
       const a = db.admin;
       if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
       const email = String(rawEmail || '').trim().toLowerCase();
       const note = String(rawNote || '').trim() || null;
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 || typeof allowed !== 'boolean' || (note && note.length > 60)) {
+      const courses = rawCourses == null ? null : validCourses(rawCourses);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 || typeof allowed !== 'boolean' || (note && note.length > 60)
+          || (rawCourses != null && !courses)) {
         throw invalid();
       }
       const had = a.allowed.find((x) => x.email === email);
       const acc = a.accounts.find((x) => x.email === email);
       let action;
       let logNote = note;
+      let logCourses;
       if (allowed) {
         if (had) {
           if (note) had.note = note;
@@ -323,17 +354,38 @@ export function createLocalBackend() {
         }
         action = acc ? 'restore' : 'add';
         logNote = note ?? a.log.find((l) => l.email === email && l.note)?.note ?? null;
-        a.allowed.push({ email, note: logNote, added_at: nowIso() });
+        logCourses = courses ?? validCourses(a.log.find((l) => l.email === email && l.courses)?.courses) ?? ['gamma'];
+        a.allowed.push({ email, note: logNote, added_at: nowIso(), courses: logCourses });
       } else {
         if (acc?.is_admin) throw new AppError('admin_protected', 'אי אפשר להרחיק מנהל מהפאנל (גם לא את עצמך). אם באמת צריך, עושים את זה ב-SQL Editor.');
         if (!had) return { email, allowed: false, changed: false };
         action = 'remove';
         logNote = had.note;
+        logCourses = had.courses;
         a.allowed = a.allowed.filter((x) => x !== had);
       }
-      a.log.unshift({ at: nowIso(), action, email, note: logNote });
+      a.log.unshift({ at: nowIso(), action, email, note: logNote, courses: logCourses });
       save();
-      return { email, allowed, changed: true, action };
+      return { email, allowed, changed: true, action, courses: logCourses };
+    },
+
+    async adminSetCourses(rawEmail, rawCourses) {
+      const u = requireUser();
+      const a = db.admin;
+      if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
+      const email = String(rawEmail || '').trim().toLowerCase();
+      const courses = validCourses(rawCourses);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254 || !courses) throw invalid();
+      const allow = a.allowed.find((x) => x.email === email);
+      if (!allow) throw new AppError('not_on_list', 'המייל הזה כבר לא ברשימת המורשים. רענן את הרשימה.');
+      const mine = a.accounts.find((x) => x.email === email)?.id === u.profile.id;
+      const before = mine ? (u.courses || DEMO_COURSES) : allow.courses;
+      const changed = JSON.stringify(before) !== JSON.stringify(courses);
+      allow.courses = courses;
+      if (mine) u.courses = [...courses];
+      if (changed) a.log.unshift({ at: nowIso(), action: 'courses', email, note: null, courses });
+      save();
+      return { email, courses, changed };
     },
 
     /**

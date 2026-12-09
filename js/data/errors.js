@@ -108,6 +108,9 @@ export function mapDbError(error) {
     return make('admin_protected', 'אי אפשר להרחיק מנהל מהפאנל (גם לא את עצמך). אם באמת צריך, עושים את זה ב-SQL Editor.');
   }
   if (code === '42501') return make('forbidden', 'אין הרשאה לפעולה הזו.');
+  if (code === 'P0002' && /allowlist/i.test(msg)) {
+    return make('not_on_list', 'המייל הזה כבר לא ברשימת המורשים. רענן את הרשימה.');
+  }
   if (code === '42P01' || code === '42883' || code === 'PGRST202' || code === 'PGRST205') {
     return make('schema_missing', 'מסד הנתונים עוד לא הוגדר: צריך להריץ את supabase/schema.sql.');
   }

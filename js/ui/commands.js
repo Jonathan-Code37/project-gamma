@@ -2,7 +2,7 @@
  * Commands for the terminal footer. Each handler returns nothing (it logs and
  * navigates) or { open: true } to pop the log drawer open for its output.
  */
-import { store, isSignedIn, signOut, loadUserData } from '../state.js';
+import { store, isSignedIn, signOut, loadUserData, setMyCourses } from '../state.js';
 import { log } from './bus.js';
 import { COURSES, getCourse, getChapter } from '../content/catalog-index.js';
 import { loadAllChapters } from '../content/loader.js';
@@ -239,9 +239,21 @@ const HANDLERS = {
       log('ok', on ? 'פאנל ניהול לדוגמה הופעל (משתמשים מומצאים). כבה: demo admin off' : 'פאנל הניהול לדוגמה כובה');
       return { open: true };
     }
+    if (args[0] === 'courses') {
+      const list = { gamma: ['gamma'], dapar: ['dapar'], both: ['dapar', 'gamma'] }[args[1]];
+      if (!list) {
+        log('info', 'demo courses gamma | dapar | both: אילו קורסים חשבון ההדגמה רואה');
+        return { open: true };
+      }
+      await store.backend.setDemoCourses(list);
+      log('ok', `חשבון ההדגמה רואה עכשיו: ${list.length > 1 ? 'את שני הקורסים' : (list[0] === 'dapar' ? 'רק אימון דפ"ר' : 'רק קורס גמא')}`);
+      setMyCourses(list); // the router moves on if this screen's course was taken away
+      return { open: true };
+    }
     if (args[0] !== 'seed') {
       log('info', 'demo seed: ממלא 6 שבועות של היסטוריה לדוגמה (דורס את ההתקדמות המקומית)');
       log('info', 'demo admin: פאנל ניהול לדוגמה עם משתמשים מומצאים (demo admin off מכבה)');
+      log('info', 'demo courses gamma | dapar | both: אילו קורסים חשבון ההדגמה רואה');
       return { open: true };
     }
     const content = await loadAllChapters();

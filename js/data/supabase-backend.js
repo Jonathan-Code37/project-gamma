@@ -165,6 +165,17 @@ export function createSupabaseBackend(url, anonKey) {
       await rpc('reset_my_progress', {});
     },
 
+    /** Courses this account sees. Before schema.sql had my_courses, everyone saw Gamma. */
+    async myCourses() {
+      uid();
+      const { data, error } = await client.rpc('my_courses');
+      if (error) {
+        if (['PGRST202', '42883'].includes(String(error.code))) return ['gamma'];
+        throw mapDbError(error);
+      }
+      return Array.isArray(data) ? data : [];
+    },
+
     // ---- admin panel: every call is checked again on the server ----
 
     /** Never throws: false also when the schema has no admin functions yet. */
@@ -182,8 +193,15 @@ export function createSupabaseBackend(url, anonKey) {
       return rpc('admin_overview', {});
     },
 
-    adminSetAccess(email, allowed, note = null) {
-      return rpc('admin_set_access', { p_email: email, p_allowed: allowed, p_note: note });
+    /** courses: only for an invite. Left out, a restore brings back the old list and a new email gets Gamma. */
+    adminSetAccess(email, allowed, note = null, courses = null) {
+      const args = { p_email: email, p_allowed: allowed, p_note: note };
+      if (courses) args.p_courses = courses;
+      return rpc('admin_set_access', args);
+    },
+
+    adminSetCourses(email, courses) {
+      return rpc('admin_set_courses', { p_email: email, p_courses: courses });
     },
   };
 }

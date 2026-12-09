@@ -1,12 +1,15 @@
 /**
  * The terminal window around every screen: title bar, top bar (user card in
- * the top-right corner, tabs, current path), the view area and the console.
+ * the top-right corner, course switcher, tabs, current path), the view area
+ * and the console. The dapar trainer has its own frame (js/dapar/shell.js);
+ * the router swaps the two with attach().
  */
-import { h } from './dom.js';
+import { h, s } from './dom.js';
 import { createConsole } from './console.js';
 import { runCommand } from './commands.js';
 import { log } from './bus.js';
-import { store, isSignedIn, signOut, subscribe } from '../state.js';
+import { store, isSignedIn, hasCourse, hasManyCourses, signOut, subscribe } from '../state.js';
+import { APPS, APP_IDS } from '../apps.js';
 import { computeStreak, questionTotals } from '../data/stats.js';
 import { computeXp } from '../data/xp.js';
 import { segBar } from './xp-widgets.js';
@@ -30,13 +33,16 @@ export function createShell(root) {
   const phoneBar = h('button', { type: 'button', class: 'phone-bar', 'aria-haspopup': 'dialog', hidden: true });
   phoneBar.addEventListener('click', openPhoneInfo);
   const userSlot = h('div', { class: 'topbar-user' });
+  // Course switcher: only for accounts with more than one course (see js/apps.js).
+  const switchSlot = h('div', { class: 'topbar-switch', hidden: true });
   const tabsEl = h('nav', { class: 'topbar-tabs', 'aria-label': 'ניווט ראשי' });
   const pathEl = h('div', { class: 'topbar-path', dir: 'ltr' });
-  const topbar = h('header', { class: 'topbar' }, userSlot, tabsEl, pathEl);
+  const topbar = h('header', { class: 'topbar' }, userSlot, switchSlot, tabsEl, pathEl);
   const main = h('main', { id: 'view', class: 'view', tabindex: '-1' });
   const consoleUi = createConsole({ onCommand: (raw) => runCommand(raw, consoleUi) });
   const win = h('div', { class: 'win' }, titlebar, phoneBar, topbar, main, consoleUi.el);
-  root.replaceChildren(h('div', { class: 'backdrop', 'aria-hidden': 'true' }), win);
+  const backdrop = h('div', { class: 'backdrop', 'aria-hidden': 'true' });
+  root.replaceChildren(backdrop, win);
 
   let section = 'boot';
   let path = '~/gamma';
@@ -125,23 +131,48 @@ export function createShell(root) {
         logoutBtn)));
   }
 
+  function drawSwitch() {
+    switchSlot.hidden = !isSignedIn() || !hasManyCourses();
+    if (switchSlot.hidden) {
+      switchSlot.replaceChildren();
+      return;
+    }
+    const items = APP_IDS.filter((id) => hasCourse(id)).map((id) => h('a', {
+      class: 'user-menu-item app-switch-item', href: APPS[id].href, 'aria-current': id === 'gamma' ? 'page' : null,
+    }, h('span', { class: 'app-switch-title' }, APPS[id].title),
+    h('span', { class: 'app-switch-hint' }, id === 'gamma' ? 'אתה כאן' : APPS[id].hint)));
+    const menu = h('details', { class: 'user-menu app-switch' },
+      h('summary', { class: 'user-chip app-switch-btn' },
+        s('svg', { width: '16', height: '16', viewBox: '0 0 18 18', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'aria-hidden': 'true' },
+          s('rect', { x: '2', y: '2', width: '5', height: '5' }), s('rect', { x: '11', y: '2', width: '5', height: '5' }),
+          s('rect', { x: '2', y: '11', width: '5', height: '5' }), s('rect', { x: '11', y: '11', width: '5', height: '5' })),
+        h('span', 'החלפת קורס')),
+      h('div', { class: 'user-menu-pop' }, h('p', { class: 'user-menu-who' }, 'הקורסים שלך'), items));
+    menu.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('a')) menu.removeAttribute('open');
+    });
+    switchSlot.replaceChildren(menu);
+  }
+
   function drawPath() {
     pathEl.replaceChildren(h('span', { class: 'path-text' }, path), ' ', branchTag());
     consoleUi.setPrompt(isSignedIn() ? store.profile?.username : null, path);
   }
 
-  // Close the user dropdown when clicking anywhere else.
+  // Close the user / course dropdowns when clicking anywhere else.
   document.addEventListener('click', (e) => {
-    const open = userSlot.querySelector('details[open]');
-    if (open && !open.contains(e.target)) open.removeAttribute('open');
+    topbar.querySelectorAll('details[open]').forEach((open) => {
+      if (!open.contains(e.target)) open.removeAttribute('open');
+    });
   });
 
   subscribe((type) => {
-    if (['auth', 'data', 'profile', 'progress', 'activity'].includes(type)) {
+    if (['auth', 'data', 'profile', 'progress', 'activity', 'courses'].includes(type)) {
       drawHud();
       drawPhone();
       drawTabs();
       drawUser();
+      drawSwitch();
       drawPath();
     }
   });
@@ -150,6 +181,10 @@ export function createShell(root) {
   return {
     main,
     consoleUi,
+    /** Puts this window back on the page (after the dapar frame was shown). */
+    attach(target) {
+      target.replaceChildren(backdrop, win);
+    },
     setRoute(next) {
       section = next.section;
       path = next.path || '~/gamma';
@@ -160,6 +195,7 @@ export function createShell(root) {
       drawPhone();
       drawTabs();
       drawUser();
+      drawSwitch();
       drawPath();
     },
   };
