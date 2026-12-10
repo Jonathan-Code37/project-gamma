@@ -11,13 +11,21 @@ import { store, isSignedIn, signOut } from '../state.js';
 import { toUserMessage } from '../data/errors.js';
 import { DAPAR_SECTIONS } from '../../content/dapar/catalog.js';
 
+/** How many questions of the section were answered right at least once. */
+function solvedIn(sectionId) {
+  const prefix = `${sectionId}.`;
+  return new Set(store.dapar.answers.filter((a) => a.correct && a.question_id.startsWith(prefix)).map((a) => a.question_id)).size;
+}
+
 function sectionCard(sec) {
+  const solved = sec.ready ? solvedIn(sec.id) : 0;
   const body = [
     h('span', { class: 'dp-num', 'aria-hidden': 'true' }, String(sec.num)),
     h('span', { class: 'dp-section-text' },
       h('span', { class: 'dp-section-title' }, sec.title),
       h('span', { class: 'dp-section-blurb' }, sec.blurb)),
     sec.ready ? null : h('span', { class: 'dp-soon' }, 'בקרוב'),
+    solved ? h('span', { class: 'dp-solved' }, `${solved} נפתרו`) : null,
   ];
   return h('li', { class: `dp-section${sec.ready ? '' : ' is-soon'}` },
     sec.ready
@@ -79,7 +87,7 @@ function signedIn() {
       h('section', { class: 'dp-sheet dp-how', 'aria-label': 'איך מתרגלים' },
         h('h2', { class: 'dp-h2' }, 'איך מתרגלים'),
         modes(),
-        h('p', { class: 'dp-note' }, 'החלקים נפתחים אחד אחרי השני. הראשון יהיה אנלוגיות מילוליות.'))),
+        h('p', { class: 'dp-note' }, 'החלק הראשון, אנלוגיות מילוליות, כבר פתוח. שאר החלקים ייפתחו אחד אחרי השני.'))),
   };
 }
 

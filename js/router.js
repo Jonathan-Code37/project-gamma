@@ -22,6 +22,10 @@ import { renderReview } from './views/review.js';
 import { render as renderSettings } from './views/settings.js';
 import { render as renderAdmin } from './views/admin.js';
 import { renderDaparHome, renderDaparNotFound } from './dapar/home.js';
+import { renderDaparSection } from './dapar/section.js';
+import { renderDaparLesson } from './dapar/lesson.js';
+import { renderDaparLearn } from './dapar/learn.js';
+import { renderDaparSim } from './dapar/sim.js';
 import { DAPAR_THEME_COLOR } from './dapar/shell.js';
 import { onPhoneChange } from './ui/phone.js';
 
@@ -37,6 +41,12 @@ const ROUTES = [
   { re: /^\/admin$/, app: 'gamma', section: 'admin', auth: true, admin: true, render: () => renderAdmin() },
   // The dapar trainer. Signed out, its first screen is its own sign-in.
   { re: /^\/dapar$/, app: 'dapar', section: 'dapar', auth: false, render: () => renderDaparHome() },
+  // A section of the test, its explanation, learn mode and the simulation. An id
+  // that is not an open section in content/dapar/catalog.js renders "not found".
+  { re: /^\/dapar\/(dapar-\d{2})$/, app: 'dapar', section: 'dapar', auth: true, render: (m) => renderDaparSection(m[1]) },
+  { re: /^\/dapar\/(dapar-\d{2})\/lesson$/, app: 'dapar', section: 'dapar', auth: true, render: (m) => renderDaparLesson(m[1]) },
+  { re: /^\/dapar\/(dapar-\d{2})\/learn$/, app: 'dapar', section: 'dapar', auth: true, render: (m, q) => renderDaparLearn(m[1], q) },
+  { re: /^\/dapar\/(dapar-\d{2})\/sim$/, app: 'dapar', section: 'dapar', auth: true, render: (m) => renderDaparSim(m[1]) },
 ];
 
 const THEME = { gamma: '#07050b', dapar: DAPAR_THEME_COLOR };

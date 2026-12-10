@@ -68,7 +68,8 @@ export function render() {
   resetBtn.addEventListener('click', async () => {
     const ok = await confirmTyped({
       title: 'לאפס את כל ההתקדמות?',
-      text: 'כל השאלות שנפתרו, הסימונים, הטעויות, סטטוס הפרקים והרצף יימחקו. אי אפשר לבטל את זה.',
+      text: `כל השאלות שנפתרו, הסימונים, הטעויות, סטטוס הפרקים והרצף בקורס גמא יימחקו. אי אפשר לבטל את זה.${
+        store.courses?.includes('dapar') ? ' ההתקדמות באימון הדפ"ר לא נמחקת.' : ''}`,
       word: 'reset',
       action: 'מחק הכל',
     });

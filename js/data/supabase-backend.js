@@ -8,6 +8,13 @@ import { AppError, ACCOUNT_REMOVED, mapAuthError, mapDbError } from './errors.js
 const PROFILE_COLS = 'id, username, display_name, plan_start, created_at';
 const QUESTION_COLS = 'question_id, chapter_id, attempts, correct_count, wrong_count, last_result, first_solved_at, flagged, updated_at';
 const CHAPTER_COLS = 'chapter_id, status, started_at, completed_at, updated_at';
+const DAPAR_COLS = 'id, question_id, mode, choice, correct, ms, attempt, set_id, at';
+const REPORT_COLS = 'id, ref, note, created_at, updated_at, resolved_at';
+// The newest answers only: one request returns at most 1000 rows anyway.
+const DAPAR_LIMIT = 1000;
+
+/** The table or function is not there yet: supabase/schema.sql was not re-run since it was added. */
+const isMissing = (error) => ['PGRST205', '42P01', 'PGRST202', '42883'].includes(String(error?.code));
 
 /** Where email links (confirm / reset password) should send the user back. */
 function appUrl() {
@@ -176,6 +183,45 @@ export function createSupabaseBackend(url, anonKey) {
       return Array.isArray(data) ? data : [];
     },
 
+    // ---- the dapar trainer + "לא הבנתי" ----
+    // Before schema.sql has these tables, the loads answer { ready: false } instead
+    // of failing, so the rest of the site keeps working.
+
+    /** Own dapar answers, newest first. */
+    async loadDapar() {
+      uid();
+      const { data, error } = await client.from('dapar_answers').select(DAPAR_COLS)
+        .order('at', { ascending: false }).order('id', { ascending: false }).limit(DAPAR_LIMIT);
+      if (error) {
+        if (isMissing(error)) return { answers: [], ready: false };
+        throw mapDbError(error);
+      }
+      return { answers: data, ready: true };
+    },
+
+    recordDaparAnswer({ questionId, mode, choice, correct, ms, attempt, setId = null }) {
+      return rpc('record_dapar_answer', {
+        p_question_id: questionId, p_mode: mode, p_choice: choice, p_correct: correct,
+        p_ms: ms, p_attempt: attempt, p_set_id: setId,
+      });
+    },
+
+    /** Own "לא הבנתי" reports, newest first. */
+    async loadReports() {
+      uid();
+      const { data, error } = await client.from('unclear_reports').select(REPORT_COLS)
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(300);
+      if (error) {
+        if (isMissing(error)) return { reports: [], ready: false };
+        throw mapDbError(error);
+      }
+      return { reports: data, ready: true };
+    },
+
+    reportUnclear(ref, note = '') {
+      return rpc('report_unclear', { p_ref: ref, p_note: note });
+    },
+
     // ---- admin panel: every call is checked again on the server ----
 
     /** Never throws: false also when the schema has no admin functions yet. */
@@ -202,6 +248,20 @@ export function createSupabaseBackend(url, anonKey) {
 
     adminSetCourses(email, courses) {
       return rpc('admin_set_courses', { p_email: email, p_courses: courses });
+    },
+
+    /** The "לא הבנתי" reports: open ones, or all. null = schema.sql not re-run yet. */
+    async adminReports(includeResolved = false) {
+      const { data, error } = await client.rpc('admin_reports', { p_include_resolved: includeResolved });
+      if (error) {
+        if (isMissing(error)) return null;
+        throw mapDbError(error);
+      }
+      return Array.isArray(data) ? data : [];
+    },
+
+    adminResolveReports(ids, resolved = true) {
+      return rpc('admin_resolve_reports', { p_ids: ids, p_resolved: resolved });
     },
   };
 }

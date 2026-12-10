@@ -9,7 +9,7 @@
  */
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { COURSES, TRACKS, TAGS } from '../content/catalog.js';
 import { DAPAR_SECTIONS } from '../content/dapar/catalog.js';
@@ -82,6 +82,74 @@ DAPAR_SECTIONS.forEach((sec, i) => {
   if (typeof sec.ready !== 'boolean') error(where, 'ready צריך להיות true או false');
 });
 console.log(`  · ${DAPAR_SECTIONS.length} חלקים, ${DAPAR_SECTIONS.filter((x) => x.ready).length} פתוחים`);
+
+// An open section needs content/dapar/<id>.js: SECTION, LESSON (the explanation) and
+// QUESTIONS (verbal analogies: a pair, 5 answer pairs, the connecting sentence, why per option).
+const isPair = (p) => Array.isArray(p) && p.length === 2 && p.every((w) => typeof w === 'string' && w.trim() && w === w.trim());
+for (const sec of DAPAR_SECTIONS.filter((x) => x.ready)) {
+  const file = path.join(ROOT, 'content', 'dapar', `${sec.id}.js`);
+  const where = rel(file);
+  if (!(await exists(file))) {
+    error(where, 'חלק פתוח (ready) בלי קובץ תוכן');
+    continue;
+  }
+  let mod;
+  try {
+    mod = await import(pathToFileURL(file).href);
+  } catch (e) {
+    error(where, `הקובץ לא נטען: ${e.message}`);
+    continue;
+  }
+  const { SECTION, LESSON = [], QUESTIONS = [] } = mod;
+  if (SECTION?.id !== sec.id) error(where, 'SECTION.id לא תואם לשם הקובץ');
+  if (!SECTION?.instruction) error(where, 'חסר SECTION.instruction');
+  if (!(Number.isInteger(SECTION?.simSeconds) && SECTION.simSeconds >= 5 && SECTION.simSeconds <= 300)) error(where, 'SECTION.simSeconds לא תקין');
+
+  // "לא הבנתי" on a lesson part sends "dapar-01.lesson-<id>": the server allows 24 characters after the dot.
+  if (!LESSON.length) error(where, 'אין LESSON (ההסבר מאפס)');
+  const partIds = new Set();
+  for (const part of LESSON) {
+    if (!/^[a-z][a-z0-9-]{0,16}$/.test(part.id || '')) error(where, `מזהה חלק בהסבר לא תקין: ${part.id}`);
+    if (partIds.has(part.id)) error(where, `מזהה חלק בהסבר כפול: ${part.id}`);
+    partIds.add(part.id);
+    if (!part.title || !part.body) error(where, `חלק ${part.id} בהסבר: חסרים title או body`);
+  }
+
+  const qids = new Set();
+  const positions = [0, 0, 0, 0, 0];
+  QUESTIONS.forEach((q, i) => {
+    const qw = `${where} ${q.id || `#${i + 1}`}`;
+    if (!new RegExp(`^${sec.id}\\.q\\d{2,3}$`).test(q.id || '')) error(qw, 'מזהה שאלה לא תקין');
+    else if (Number(q.id.split('.q')[1]) !== i + 1) warn(qw, 'מספרי השאלות לא רציפים');
+    if (qids.has(q.id)) error(qw, 'מזהה שאלה כפול');
+    qids.add(q.id);
+    if (![1, 2, 3].includes(q.level)) error(qw, 'level צריך להיות 1, 2 או 3');
+    if (!isPair(q.pair)) error(qw, 'pair צריך להיות שתי מילים');
+    if (!Array.isArray(q.options) || q.options.length !== 5 || !q.options.every(isPair)) {
+      error(qw, 'צריך בדיוק 5 תשובות, כל אחת זוג מילים');
+    } else {
+      const keys = q.options.map((p) => p.join(' : '));
+      if (new Set(keys).size !== 5) error(qw, 'יש תשובה כפולה');
+      if (isPair(q.pair) && keys.includes(q.pair.join(' : '))) error(qw, 'אחת התשובות זהה לזוג המודגש');
+    }
+    if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer > 4) error(qw, 'answer צריך להיות 0 עד 4');
+    else positions[q.answer] += 1;
+    if (!q.bridge) error(qw, 'חסר bridge (המשפט המקשר)');
+    if (!q.relation) warn(qw, 'חסר relation (סוג הקשר)');
+    if (!Array.isArray(q.why) || q.why.length !== 5 || !q.why.every((w) => typeof w === 'string' && w.trim())) {
+      error(qw, 'צריך הסבר (why) לכל אחת מ-5 התשובות');
+    } else if (q.why.some((w) => /(^|[\s(])[א-ח]['׳](?=[\s.,:)]|$)/.test(w))) {
+      // The simulation shuffles the options, so "כמו ב׳" would point at the wrong answer.
+      error(qw, 'הסבר מפנה לאות של תשובה (א׳, ב׳...): בסימולציה הסדר מתערבב');
+    }
+  });
+  const n = QUESTIONS.length;
+  if (!n) error(where, 'אין QUESTIONS');
+  if (n >= 5 && Math.max(...positions) - Math.min(...positions) > Math.ceil(n / 10)) {
+    warn(where, `התשובות הנכונות לא מפוזרות שווה בין א-ה: ${positions.join('/')}`);
+  }
+  console.log(`  · ${sec.id}: ${LESSON.length} חלקים בהסבר, ${n} שאלות, תשובות נכונות לפי אות (א-ה): ${positions.join('/')}`);
+}
 
 // ---------------------------------------------------------------- content
 section('content');

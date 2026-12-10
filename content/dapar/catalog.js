@@ -7,6 +7,8 @@
  * - Questions are original. Real dapar questions are not published, and prep
  *   books are copyrighted: the official "מתגייסים" site is used for the format only.
  * - `ready: false` = shown as "בקרוב" (coming soon), not clickable yet.
+ * - `ready: true` needs content/dapar/<id>.js (SECTION, LESSON, QUESTIONS; see
+ *   dapar-01.js), which tools/check.mjs validates.
  */
 export const DAPAR_SECTIONS = [
   {
@@ -14,7 +16,7 @@ export const DAPAR_SECTIONS = [
     num: 1,
     title: 'אנלוגיות מילוליות',
     blurb: 'הסברים מאפס ושיטות לפתרון קל ומהיר.',
-    ready: false,
+    ready: true,
   },
   {
     id: 'dapar-02',

@@ -9,12 +9,16 @@
  *
  * Courses per email (js/apps.js): a checkbox for each, at least one. Unticking a
  * course hides it at the user's next page load; their progress in it stays.
+ *
+ * "לא הבנתי" reports (public.unclear_reports): what users marked as unclear, with
+ * their note. "העתק הכל" copies them as text without names or emails, to paste to
+ * whoever fixes the explanations; "טופל" takes one off the open list.
  */
 import { h, mount, uniqueId } from '../ui/dom.js';
 import { panel, loadingState, errorState } from '../ui/widgets.js';
 import { log } from '../ui/bus.js';
 import { confirmTyped } from '../ui/dialogs.js';
-import { store, setMyCourses } from '../state.js';
+import { store, setMyCourses, refreshReports } from '../state.js';
 import { toUserMessage } from '../data/errors.js';
 import { formatStamp } from '../util/dates.js';
 import { APPS, APP_IDS, cleanCourses } from '../apps.js';
@@ -87,6 +91,35 @@ function fact(label, value) {
   return value ? h('span', { class: 'player-fact' }, h('span', { class: 'player-fact-k' }, `${label}: `), value) : null;
 }
 
+// ---- "לא הבנתי" reports ----
+
+/** Where a report points: a dapar question / lesson, or a Gamma question / chapter. */
+function reportTarget(ref) {
+  const [chapter, part = ''] = ref.split('.');
+  if (chapter.startsWith('dapar-')) {
+    if (/^q\d+$/.test(part)) return { href: `#/dapar/${chapter}/learn?q=${ref}`, where: `דפ"ר · שאלה ${Number(part.slice(1))}` };
+    if (part.startsWith('lesson-')) return { href: `#/dapar/${chapter}/lesson`, where: 'דפ"ר · ההסבר' };
+    return { href: `#/dapar/${chapter}`, where: 'דפ"ר' };
+  }
+  if (/^q\d+$/.test(part)) return { href: `#/chapter/${chapter}?q=${ref}`, where: `גמא · שאלה ${Number(part.slice(1))}` };
+  return { href: `#/chapter/${chapter}`, where: 'גמא' };
+}
+
+/** The open reports as plain text, grouped by place. No names, no emails. */
+function reportsText(reports, now = new Date()) {
+  const groups = new Map();
+  for (const r of [...reports].reverse()) { // oldest first
+    if (!groups.has(r.ref)) groups.set(r.ref, []);
+    groups.get(r.ref).push(r.note);
+  }
+  const lines = [...groups].map(([ref, notes], i) => {
+    const said = notes.filter(Boolean).map((n) => `"${n}"`);
+    const count = notes.length > 1 ? ` ×${notes.length}` : '';
+    return `${i + 1}. ${ref}${count}: ${said.length ? said.join(' | ') : '(בלי הערה)'}`;
+  });
+  return [`דיווחי "לא הבנתי" · ${reports.length} פתוחים · ${formatStamp(now)}`, ...lines].join('\n');
+}
+
 export function render() {
   const el = h('div', { class: 'admin' });
   let data = null;
@@ -94,11 +127,22 @@ export function render() {
   let alive = true;
   // False until supabase/schema.sql with course access has been run (no 'courses' from the server).
   let coursesOn = false;
+  // "לא הבנתי": the list (null = schema.sql has no reports table yet), or the load error.
+  let reports = [];
+  let reportsError = null;
+  let showResolved = false;
 
   async function load({ quiet = false } = {}) {
     if (!quiet) mount(el, head(null), loadingState('טוען את רשימת המשתמשים…'));
     try {
-      data = await store.backend.adminOverview();
+      const [overview, list] = await Promise.all([
+        store.backend.adminOverview(),
+        store.backend.adminReports(showResolved).then((r) => ({ r }), (error) => ({ error })),
+      ]);
+      data = overview;
+      reports = list.error ? [] : list.r;
+      reportsError = list.error || null;
+      if (list.error) console.error('[admin] reports', list.error);
       coursesOn = (data.users || []).some((u) => 'courses' in u);
       if (alive) draw();
     } catch (e) {
@@ -162,6 +206,81 @@ export function render() {
       el.classList.remove('is-busy');
     }
     await load({ quiet: true });
+  }
+
+  async function resolveReports(ids, resolved) {
+    if (busy || !ids.length) return;
+    busy = true;
+    el.classList.add('is-busy');
+    try {
+      const r = await store.backend.adminResolveReports(ids, resolved);
+      log('ok', resolved ? `סומנו כטופלו: ${r.changed}` : 'הדיווח נפתח שוב');
+      refreshReports(); // his own "לא הבנתי" buttons follow
+    } catch (e) {
+      log('err', toUserMessage(e));
+    } finally {
+      busy = false;
+      el.classList.remove('is-busy');
+    }
+    await load({ quiet: true });
+  }
+
+  function reportRow(r, users) {
+    const t = reportTarget(r.ref);
+    const who = users.get(r.user_id);
+    const name = who?.display_name || r.display_name || who?.username || r.username || 'משתמש שנמחק';
+    return h('li', { class: 'report', dataset: { resolved: String(Boolean(r.resolved_at)) } },
+      h('div', { class: 'report-main' },
+        h('p', { class: 'report-top' },
+          h('a', { class: 'report-ref', dir: 'ltr', href: t.href }, r.ref),
+          h('span', { class: 'report-where' }, t.where)),
+        h('p', { class: `report-note${r.note ? '' : ' is-empty'}` }, r.note || '(בלי הערה)'),
+        h('p', { class: 'report-who' }, name, ' · ', ago(r.updated_at),
+          r.resolved_at ? [' · טופל ', ago(r.resolved_at)] : null)),
+      h('div', { class: 'report-action' }, r.resolved_at
+        ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onClick: () => resolveReports([r.id], false) }, 'פתח שוב')
+        : h('button', { type: 'button', class: 'btn btn-ok btn-sm', onClick: () => resolveReports([r.id], true) }, 'טופל')));
+  }
+
+  function reportsPanel(users) {
+    const box = h('input', { type: 'checkbox', class: 'course-box', checked: showResolved });
+    box.addEventListener('change', () => {
+      showResolved = box.checked;
+      load({ quiet: true });
+    });
+    const toggle = h('label', { class: 'course-pick report-toggle' }, box, h('span', 'גם שטופלו'));
+    const opts = { title: 'לא הבנתי', icon: '?', className: 'panel-reports' };
+    if (reportsError) return panel(opts, h('p', { class: 'log-empty' }, toUserMessage(reportsError)));
+    if (reports === null) {
+      return panel(opts, h('p', { class: 'log-empty' }, 'הדיווחים יופיעו כאן אחרי שמריצים שוב את supabase/schema.sql.'));
+    }
+    const open = reports.filter((r) => !r.resolved_at);
+    const copyBox = h('textarea', { class: 'input report-copy', readonly: true, rows: '6', hidden: true, 'aria-label': 'הדיווחים כטקסט' });
+    const copy = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', disabled: !open.length }, 'העתק הכל');
+    copy.addEventListener('click', async () => {
+      const text = reportsText(open);
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = '✓ הועתק';
+        log('ok', `הועתקו ${open.length} דיווחים (בלי שמות ומיילים)`);
+        setTimeout(() => { copy.textContent = 'העתק הכל'; }, 1800);
+      } catch {
+        copyBox.hidden = false;
+        copyBox.value = text;
+        copyBox.focus();
+        copyBox.select();
+        log('warn', 'הדפדפן חסם העתקה אוטומטית: הטקסט מסומן בתיבה, העתק אותו ידנית');
+      }
+    });
+    const doneAll = h('button', {
+      type: 'button', class: 'btn btn-ok btn-sm', disabled: !open.length, onClick: () => resolveReports(open.map((r) => r.id), true),
+    }, 'סמן הכל כטופל');
+    return panel({ ...opts, actions: [toggle, copy, doneAll] },
+      reports.length
+        ? h('ol', { class: 'reports' }, reports.map((r) => reportRow(r, users)))
+        : h('p', { class: 'log-empty' }, showResolved ? 'עוד אין דיווחים בכלל.' : 'אין דיווחים פתוחים.'),
+      copyBox,
+      h('p', { class: 'fineprint' }, '"העתק הכל" מעתיק רק את המקום ואת ההערה, בלי שמות ומיילים.'));
   }
 
   /** A checkbox per course. The last ticked one can't be unticked: removing someone is "הרחק". */
@@ -235,6 +354,8 @@ export function render() {
               fact('פעילות אחרונה', ago(u.last_activity_at) || 'עוד לא ענה על שאלה'),
               fact('כניסה אחרונה', ago(u.last_sign_in_at)),
               fact('נרשם', u.signed_up_at ? h('span', { dir: 'ltr' }, formatStamp(u.signed_up_at)) : null),
+              u.dapar_answers ? fact('דפ"ר', `${u.dapar_correct} נכונות מתוך ${u.dapar_answers} תשובות`) : null,
+              u.open_reports ? fact('לא הבנתי', `${u.open_reports} פתוחים`) : null,
             ],
           u.note ? fact('הערה', u.note) : null),
         coursesControl(u)),
@@ -327,6 +448,7 @@ export function render() {
 
   function draw() {
     const users = sortUsers(data.users || []);
+    const byId = new Map(users.filter((u) => u.user_id).map((u) => [u.user_id, u]));
     const refresh = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onClick: () => load({ quiet: true }) }, '↻ רענון');
     mount(el,
       head(users),
@@ -334,6 +456,7 @@ export function render() {
         users.length
           ? h('ul', { class: 'players' }, users.map(playerRow))
           : h('p', { class: 'log-empty' }, 'אין עדיין אף אחד ברשימה.')),
+      reportsPanel(byId),
       h('div', { class: 'dash-grid' },
         panel({ title: 'הזמנת מייל', icon: '+' }, inviteForm()),
         panel({ title: 'יומן ניהול', icon: '$', className: 'panel-log' }, logPanel(data.log || []))),

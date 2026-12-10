@@ -14,6 +14,7 @@ import { questionStatus } from '../data/stats.js';
 import { toUserMessage } from '../data/errors.js';
 import { getChapter, chapterLabel } from '../content/catalog-index.js';
 import { XP_RULES } from '../data/xp.js';
+import { unclearButton } from './unclear.js';
 
 const TYPE_LABEL = { mcq: 'אמריקאית', theory: 'תיאורטית', code: 'תרגיל קוד' };
 const LEVEL_LABEL = { 1: 'קל', 2: 'בינוני', 3: 'קשה' };
@@ -220,7 +221,8 @@ export function questionCard(q, { showChapter = false } = {}) {
     if (open) log('info', `${q.id} · נפתח ${q.type === 'mcq' ? 'הסבר' : 'פתרון'}`);
   });
 
-  card.append(actions, hintsBox, solution);
+  // "לא הבנתי" covers the whole card: the question, the hints and the solution.
+  card.append(actions, hintsBox, solution, unclearButton(q.id));
   renderStatus();
   return card;
 }

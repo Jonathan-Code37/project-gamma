@@ -23,6 +23,8 @@
 --   * Courses (allowed_emails.courses): 'gamma' and/or 'dapar'. They decide what
 --     the site shows, nothing more: course content is public in the repo, and
 --     progress rows stay private per user (RLS) whatever the courses are.
+--   * "לא הבנתי" reports (public.unclear_reports) are the one thing a user sends
+--     to the admin: the admin panel lists them with the sender's name.
 --   * Every table that gets RLS also gets an explicit grant/revoke. RLS without a
 --     grant yields "permission denied"; a grant without RLS yields a leak.
 -- =====================================================================
@@ -114,6 +116,47 @@ from public.activity_events e
 where e.kind in ('answer_correct', 'answer_wrong', 'chapter_complete')
 group by e.user_id, (e.at at time zone 'Asia/Jerusalem')::date;
 
+-- The dapar trainer: one row per answer (every try, in both modes). Kept apart from
+-- question_progress and activity_events: it needs the mode and the time of each
+-- answer, and dapar practice must not feed Gamma's streak and heatmap.
+--   choice  = the picked option, as its index in the content file (0-4).
+--             NULL = no answer: the simulation clock ran out (always counted wrong).
+--   attempt = which try on this question in learn mode (1 = first); always 1 in sim.
+--   set_id  = one simulation run (15 questions); NULL in learn mode.
+create table if not exists public.dapar_answers (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  question_id text not null check (question_id ~ '^dapar-[0-9]{2}\.q[0-9]{2,3}$'),
+  mode        text not null check (mode in ('learn', 'sim')),
+  choice      smallint check (choice between 0 and 9),
+  correct     boolean not null,
+  ms          integer not null check (ms between 0 and 600000),
+  attempt     smallint not null check (attempt between 1 and 10),
+  set_id      uuid,
+  at          timestamptz not null default now(),
+  check ((mode = 'sim') = (set_id is not null)),
+  check (choice is not null or not correct)
+);
+create index if not exists dapar_answers_user_at on public.dapar_answers (user_id, at desc);
+
+-- "לא הבנתי": a user tells the admin that a question or an explanation was unclear,
+-- with an optional note. One open report per user and ref: sending again updates
+-- its note. The admin marks it handled (resolved_at); a later report on the same
+-- ref opens a new row. ref = a question id ("net-03.q02", "dapar-01.q05") or a
+-- named part of a chapter ("dapar-01.lesson-types").
+create table if not exists public.unclear_reports (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  ref         text not null check (ref ~ '^[a-z]{2,8}-[0-9]{2}(\.[a-z0-9-]{1,24})?$'),
+  note        text not null default '' check (char_length(note) <= 500),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  resolved_at timestamptz
+);
+create unique index if not exists unclear_reports_one_open on public.unclear_reports (user_id, ref)
+  where resolved_at is null;
+create index if not exists unclear_reports_user_created on public.unclear_reports (user_id, created_at desc);
+
 
 -- ---------------------------------------------------------------------
 -- 1b. Private schema + "is this account still on the allowlist?"
@@ -174,13 +217,17 @@ alter table public.allowed_emails    enable row level security;
 alter table public.chapter_progress  enable row level security;
 alter table public.question_progress enable row level security;
 alter table public.activity_events   enable row level security;
+alter table public.dapar_answers     enable row level security;
+alter table public.unclear_reports   enable row level security;
 
 revoke all on public.profiles, public.allowed_emails, public.chapter_progress,
-              public.question_progress, public.activity_events, public.activity_days
+              public.question_progress, public.activity_events, public.activity_days,
+              public.dapar_answers, public.unclear_reports
   from anon, authenticated;
 
 grant select on public.profiles, public.chapter_progress, public.question_progress,
-                public.activity_events, public.activity_days
+                public.activity_events, public.activity_days,
+                public.dapar_answers, public.unclear_reports
   to authenticated;
 
 -- "(select ...)" makes Postgres run each check once per query, not once per row.
@@ -202,6 +249,18 @@ create policy "read own question progress" on public.question_progress
 
 drop policy if exists "read own activity" on public.activity_events;
 create policy "read own activity" on public.activity_events
+  for select to authenticated
+  using (user_id = (select auth.uid()) and (select private.is_allowed()));
+
+drop policy if exists "read own dapar answers" on public.dapar_answers;
+create policy "read own dapar answers" on public.dapar_answers
+  for select to authenticated
+  using (user_id = (select auth.uid()) and (select private.is_allowed()));
+
+-- A user sees their own reports (the site marks what they already sent).
+-- Only the admin functions in section 3b see everyone's.
+drop policy if exists "read own unclear reports" on public.unclear_reports;
+create policy "read own unclear reports" on public.unclear_reports
   for select to authenticated
   using (user_id = (select auth.uid()) and (select private.is_allowed()));
 
@@ -240,6 +299,23 @@ begin
 end;
 $$;
 revoke execute on function private.enforce_daily_quota(uuid) from public, anon, authenticated;
+
+-- The same guard for the dapar trainer, counted on its own table.
+create or replace function private.enforce_dapar_quota(p_uid uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (select count(*) from (
+        select 1 from public.dapar_answers d
+        where d.user_id = p_uid and d.at > now() - interval '24 hours'
+        limit 1500) recent) >= 1500 then
+    raise exception 'daily action limit reached' using errcode = '54000';
+  end if;
+end;
+$$;
+revoke execute on function private.enforce_dapar_quota(uuid) from public, anon, authenticated;
 
 -- Display names: strip characters you can't see (control, zero-width, bidi
 -- overrides like U+202E that print text backwards, Hangul/Braille blanks),
@@ -497,6 +573,8 @@ begin
     raise exception 'not authenticated' using errcode = '28000';
   end if;
   perform private.require_allowed();
+  -- Gamma only (the button lives in Gamma's settings): dapar answers and
+  -- "לא הבנתי" reports stay.
   delete from public.question_progress where user_id = v_uid;
   delete from public.chapter_progress  where user_id = v_uid;
   delete from public.activity_events   where user_id = v_uid;
@@ -546,8 +624,9 @@ grant  execute on function public.my_courses() to authenticated;
 --     Who is an admin lives in private.admins, which the API cannot reach:
 --     it is filled only from the SQL Editor (see section 5). Every admin
 --     function checks it on the server, so finding the page is worthless.
---     An admin can see the users and edit the allowlist. Nothing more: no
---     access to anyone's answers, no deleting accounts or data.
+--     An admin can see the users (with counts, not answers), edit the allowlist
+--     and read the "לא הבנתי" reports, which users send to him on purpose.
+--     Nothing more: no access to anyone's answers, no deleting accounts or data.
 -- ---------------------------------------------------------------------
 
 create table if not exists private.admins (
@@ -663,16 +742,30 @@ begin
            'display_name',     acc.display_name,
            'signed_up_at',     acc.created_at,
            'last_sign_in_at',  acc.last_sign_in_at,
-           'last_activity_at', (select max(ev.at) from public.activity_events ev where ev.user_id = acc.id),
+           -- Activity = Gamma's log or a dapar answer, whichever is later / either day.
+           'last_activity_at', greatest(
+                                 (select max(ev.at) from public.activity_events ev where ev.user_id = acc.id),
+                                 (select max(da.at) from public.dapar_answers da where da.user_id = acc.id)),
            'answers',          (select count(*) from public.activity_events ev
                                 where ev.user_id = acc.id and ev.kind in ('answer_correct', 'answer_wrong')),
            'solved',           (select count(*) from public.question_progress q
                                 where q.user_id = acc.id and q.last_result = 'correct'),
            'chapters_done',    (select count(*) from public.chapter_progress c
                                 where c.user_id = acc.id and c.status = 'completed'),
-           'active_days_7',    (select count(distinct (ev.at at time zone 'Asia/Jerusalem')::date)
-                                from public.activity_events ev
-                                where ev.user_id = acc.id and ev.at > now() - interval '7 days'),
+           'active_days_7',    (select count(distinct d.day) from (
+                                  select (ev.at at time zone 'Asia/Jerusalem')::date as day
+                                  from public.activity_events ev
+                                  where ev.user_id = acc.id and ev.at > now() - interval '7 days'
+                                  union all
+                                  select (da.at at time zone 'Asia/Jerusalem')::date
+                                  from public.dapar_answers da
+                                  where da.user_id = acc.id and da.at > now() - interval '7 days') d),
+           -- The dapar trainer: answers given (every try, both modes) and how many were right.
+           'dapar_answers',    (select count(*) from public.dapar_answers da where da.user_id = acc.id),
+           'dapar_correct',    (select count(*) from public.dapar_answers da
+                                where da.user_id = acc.id and da.correct),
+           'open_reports',     (select count(*) from public.unclear_reports r
+                                where r.user_id = acc.id and r.resolved_at is null),
            'is_admin',         exists (select 1 from private.admins ad where ad.user_id = acc.id),
            'is_me',            acc.id is not distinct from (select auth.uid())
          ) order by e.email), '[]'::jsonb)
@@ -799,14 +892,177 @@ begin
 end;
 $$;
 
+-- The "לא הבנתי" reports (section 1), newest first: open ones, or all of them.
+-- Users send these to the admin on purpose. user_id links a report to its row in
+-- admin_overview; the names are there for a removed account the panel hides.
+create or replace function public.admin_reports(p_include_resolved boolean default false)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_reports jsonb;
+begin
+  perform private.require_admin();
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id',           r.id,
+           'ref',          r.ref,
+           'note',         r.note,
+           'created_at',   r.created_at,
+           'updated_at',   r.updated_at,
+           'resolved_at',  r.resolved_at,
+           'user_id',      r.user_id,
+           'username',     p.username,
+           'display_name', p.display_name
+         ) order by r.created_at desc, r.id desc), '[]'::jsonb)
+  into v_reports
+  from (select * from public.unclear_reports x
+        where coalesce(p_include_resolved, false) or x.resolved_at is null
+        order by x.created_at desc, x.id desc
+        limit 300) r
+  left join public.profiles p on p.id = r.user_id;
+  return v_reports;
+end;
+$$;
+
+-- Marks reports handled (they leave the open list), or open again.
+create or replace function public.admin_resolve_reports(p_ids bigint[], p_resolved boolean default true)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_n integer;
+begin
+  perform private.require_admin();
+  if p_ids is null or cardinality(p_ids) not between 1 and 300 or p_resolved is null then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+  update public.unclear_reports
+  set resolved_at = case when p_resolved then coalesce(resolved_at, now()) end
+  where id = any (p_ids);
+  get diagnostics v_n = row_count;
+  return jsonb_build_object('changed', v_n, 'resolved', p_resolved);
+exception
+  -- Opening a report again while that user has a newer open one on the same ref.
+  when unique_violation then
+    raise exception 'that user already has an open report on this' using errcode = '23505';
+end;
+$$;
+
 revoke execute on function public.am_i_admin()                                  from public, anon;
 revoke execute on function public.admin_overview()                              from public, anon;
 revoke execute on function public.admin_set_access(text, boolean, text, text[]) from public, anon;
 revoke execute on function public.admin_set_courses(text, text[])               from public, anon;
+revoke execute on function public.admin_reports(boolean)                        from public, anon;
+revoke execute on function public.admin_resolve_reports(bigint[], boolean)      from public, anon;
 grant  execute on function public.am_i_admin()                                  to authenticated;
 grant  execute on function public.admin_overview()                              to authenticated;
 grant  execute on function public.admin_set_access(text, boolean, text, text[]) to authenticated;
 grant  execute on function public.admin_set_courses(text, text[])               to authenticated;
+grant  execute on function public.admin_reports(boolean)                        to authenticated;
+grant  execute on function public.admin_resolve_reports(bigint[], boolean)      to authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 3c. The dapar trainer + the "לא הבנתי" button
+--     Same rules as section 3: SECURITY DEFINER, empty search_path, and every
+--     row belongs to auth.uid().
+-- ---------------------------------------------------------------------
+
+-- One answer in the dapar trainer. The answer key lives in the content files,
+-- so the site says whether it was right (as in record_answer): a user can only
+-- fool their own stats.
+create or replace function public.record_dapar_answer(p_question_id text, p_mode text, p_choice integer,
+                                                      p_correct boolean, p_ms integer, p_attempt integer,
+                                                      p_set_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.dapar_answers;
+begin
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '28000';
+  end if;
+  perform private.require_allowed();
+  if p_question_id is null
+     or p_question_id !~ '^dapar-[0-9]{2}\.q[0-9]{2,3}$'
+     or p_mode is null or p_mode not in ('learn', 'sim')
+     or p_correct is null
+     or (p_choice is not null and p_choice not between 0 and 9)
+     or (p_choice is null and p_correct)
+     or p_ms is null or p_ms not between 0 and 600000
+     or p_attempt is null or p_attempt not between 1 and 10
+     or (p_mode = 'sim') <> (p_set_id is not null) then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+  perform private.enforce_dapar_quota(v_uid);
+
+  insert into public.dapar_answers (user_id, question_id, mode, choice, correct, ms, attempt, set_id)
+  values (v_uid, p_question_id, p_mode, p_choice, p_correct, p_ms, p_attempt, p_set_id)
+  returning * into v_row;
+  return to_jsonb(v_row) - 'user_id';
+end;
+$$;
+
+-- "לא הבנתי": opens a report on p_ref, or updates the note of the caller's open
+-- report on it. The note is cleaned like a display name (one line, nothing
+-- invisible). At most 30 new reports per user in any 24 hours.
+create or replace function public.report_unclear(p_ref text, p_note text default '')
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_note text;
+  v_row  public.unclear_reports;
+begin
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '28000';
+  end if;
+  perform private.require_allowed();
+  if p_ref is null
+     or p_ref !~ '^[a-z]{2,8}-[0-9]{2}(\.[a-z0-9-]{1,24})?$'
+     or char_length(coalesce(p_note, '')) > 2000 then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+  -- Line breaks and tabs become spaces first, so two lines don't glue into one word.
+  v_note := private.clean_display_name(regexp_replace(coalesce(p_note, ''), '[\r\n\t]+', ' ', 'g'));
+  if char_length(v_note) > 500 then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+
+  if not exists (select 1 from public.unclear_reports r
+                 where r.user_id = v_uid and r.ref = p_ref and r.resolved_at is null)
+     and (select count(*) from (
+            select 1 from public.unclear_reports r
+            where r.user_id = v_uid and r.created_at > now() - interval '24 hours'
+            limit 30) recent) >= 30 then
+    raise exception 'daily action limit reached' using errcode = '54000';
+  end if;
+
+  insert into public.unclear_reports as r (user_id, ref, note)
+  values (v_uid, p_ref, v_note)
+  on conflict (user_id, ref) where resolved_at is null
+  do update set note = excluded.note, updated_at = now()
+  returning * into v_row;
+  return to_jsonb(v_row) - 'user_id';
+end;
+$$;
+
+revoke execute on function public.record_dapar_answer(text, text, integer, boolean, integer, integer, uuid) from public, anon;
+revoke execute on function public.report_unclear(text, text)                                                from public, anon;
+grant  execute on function public.record_dapar_answer(text, text, integer, boolean, integer, integer, uuid) to authenticated;
+grant  execute on function public.report_unclear(text, text)                                                to authenticated;
 
 
 -- ---------------------------------------------------------------------

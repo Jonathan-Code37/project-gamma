@@ -15,6 +15,8 @@ export class AppError extends Error {
 }
 
 const NETWORK = 'אין חיבור לשרת. בדוק את האינטרנט ונסה שוב.';
+/** The spam guard in schema.sql (error 54000); the local demo uses the same words. */
+export const DAILY_LIMIT = 'הגעת למגבלת הפעולות היומית. ההתקדמות עד עכשיו שמורה. נסה שוב מחר.';
 /** Shown when the email was removed from the allowlist (RLS hides everything, writes fail). */
 export const ACCOUNT_REMOVED = 'לחשבון הזה כבר אין גישה לאתר. אם זו טעות, פנה למי שהזמין אותך.';
 
@@ -94,12 +96,15 @@ export function mapDbError(error) {
   const msg = String(error?.message || '');
   const make = (c, text) => new AppError(c, text, error);
 
+  if (code === '23505' && /open report/i.test(msg)) {
+    return make('report_open', 'למשתמש הזה כבר יש דיווח פתוח על אותו מקום, אז אי אפשר לפתוח את הישן שוב.');
+  }
   if (code === '23505') return make('username_taken', 'שם המשתמש הזה כבר תפוס.');
   if (code === '22023' && /display name/i.test(msg)) {
     return make('invalid', 'שם התצוגה לא תקין: צריך 1–40 תווים גלויים (תווים בלתי נראים מוסרים).');
   }
   if (code === '22023') return make('invalid', 'הנתונים לא תקינים.');
-  if (code === '54000') return make('daily_limit', 'הגעת למגבלת הפעולות היומית. ההתקדמות עד עכשיו שמורה. נסה שוב מחר.');
+  if (code === '54000') return make('daily_limit', DAILY_LIMIT);
   if (code === '28000' || code === 'PGRST301' || code === 'PGRST303' || /jwt/i.test(msg)) {
     return make('session_expired', 'החיבור פג. התחבר מחדש.');
   }

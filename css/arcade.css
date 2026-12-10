@@ -662,6 +662,31 @@
 .phone-escape .field-hint { grid-column: 2; }
 .phone-check { width: 18px; height: 18px; margin: 0; accent-color: var(--cyan); }
 
+/* ---------- "לא הבנתי" (js/ui/unclear.js) under a question card ---------- */
+.unclear { margin-top: 14px; }
+.unclear-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.unclear-state { color: var(--ok); font-size: var(--fs-xs); }
+.unclear-form { display: grid; gap: 8px; max-width: 620px; margin-top: 10px; padding: 12px; background: var(--bg-sunken); box-shadow: var(--px2); }
+.unclear-note { min-height: 84px; resize: vertical; }
+.unclear-hint { color: var(--text-mute); font-size: var(--fs-xs); }
+.unclear-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- admin panel: the "לא הבנתי" reports ---------- */
+.panel-reports { --pxc: #3a2a5c; }
+.reports { display: grid; gap: 10px; list-style: none; }
+.report { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; background: var(--bg-sunken); box-shadow: var(--px2); }
+.report[data-resolved="true"] { opacity: 0.65; }
+.report-main { display: grid; gap: 4px; min-width: 0; }
+.report-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.report-ref { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.report-where { color: var(--text-mute); font-size: var(--fs-xs); }
+.report-note { overflow-wrap: anywhere; }
+.report-note.is-empty { color: var(--text-mute); }
+.report-who { color: var(--text-mute); font-size: var(--fs-xs); }
+.report-copy { width: 100%; margin-top: 12px; font-family: var(--font-mono); font-size: 12px; }
+.report-toggle { font-size: var(--fs-xs); }
+.admin.is-busy .report-action .btn { pointer-events: none; opacity: 0.6; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 1180px) {
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
@@ -671,6 +696,9 @@
   .player-nums { grid-column: 1 / -1; justify-content: start; }
   .player-action { grid-column: 1 / -1; justify-content: stretch; }
   .player-action .btn { flex: 1; }
+  .report { grid-template-columns: minmax(0, 1fr); }
+  .report-action { display: flex; }
+  .report-action .btn { flex: 1; }
 }
 @media (max-width: 760px) {
   .win, .win[data-section="home"] { border-radius: 0; box-shadow: none; }

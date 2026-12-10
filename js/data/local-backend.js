@@ -7,7 +7,7 @@
  * Nothing here is private or synced: it is a preview / development mode.
  */
 import { dayKey, todayKey, addDays } from '../util/dates.js';
-import { AppError } from './errors.js';
+import { AppError, DAILY_LIMIT } from './errors.js';
 import { APP_IDS, cleanCourses } from '../apps.js';
 
 const KEY = 'gamma.local.v1';
@@ -16,6 +16,29 @@ const CID = /^[a-z]{2,8}-[0-9]{2}$/;
 const UNAME = /^[a-z0-9_]{3,20}$/;
 const DAY_KINDS = new Set(['answer_correct', 'answer_wrong', 'chapter_complete']);
 const MAX_EVENTS = 5000;
+// The dapar trainer and "לא הבנתי": the same rules as record_dapar_answer / report_unclear.
+const DAPAR_QID = /^dapar-[0-9]{2}\.q[0-9]{2,3}$/;
+const REPORT_REF = /^[a-z]{2,8}-[0-9]{2}(\.[a-z0-9-]{1,24})?$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_DAPAR = 5000;
+
+/** Same cleaning as report_unclear: one line, no invisible or direction-flipping characters. */
+function cleanNote(raw) {
+  return String(raw ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g, '')
+    .replace(/[\u00A0\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+}
+
+const newestFirst = (key) => (a, b) => (b[key] || '').localeCompare(a[key] || '') || (b.id - a.id);
+
+/** Every report the demo admin sees: the made-up users' and the demo user's own (copies). */
+function allReports(u, admin) {
+  return [...(admin.reports || []), ...(u.reports || []).map((r) => ({ ...r, user_id: u.profile.id }))].map((r) => ({ ...r }));
+}
 
 function emptyDb() {
   return { v: 1, users: {}, current: null };
@@ -76,6 +99,12 @@ export function createLocalBackend() {
     if (u.events.length > MAX_EVENTS) u.events.splice(0, u.events.length - MAX_EVENTS);
   };
   const findByUsername = (name) => Object.values(db.users).find((u) => u.profile.username === name) || null;
+  // Report ids are unique across the whole demo database, like the SQL identity column.
+  const nextReportId = () => {
+    db.rseq = (db.rseq || 0) + 1;
+    return db.rseq;
+  };
+  const dailyLimit = () => new AppError('daily_limit', DAILY_LIMIT);
 
   return {
     kind: 'local',
@@ -252,6 +281,62 @@ export function createLocalBackend() {
       return [...(u.courses || DEMO_COURSES)];
     },
 
+    // ---- the dapar trainer + "לא הבנתי" ----
+
+    async loadDapar() {
+      const u = requireUser();
+      return { answers: [...(u.dapar || [])].reverse().slice(0, 1000).map((r) => ({ ...r })), ready: true };
+    },
+
+    async recordDaparAnswer({ questionId, mode, choice = null, correct, ms, attempt, setId = null }) {
+      const u = requireUser();
+      const int = Number.isInteger;
+      if (!DAPAR_QID.test(questionId || '') || !['learn', 'sim'].includes(mode) || typeof correct !== 'boolean'
+          || (choice != null && (!int(choice) || choice < 0 || choice > 9)) || (choice == null && correct)
+          || !int(ms) || ms < 0 || ms > 600000 || !int(attempt) || attempt < 1 || attempt > 10
+          || (mode === 'sim') !== Boolean(setId)) {
+        throw invalid();
+      }
+      u.dapar = u.dapar || [];
+      const since = Date.now() - DAY_MS;
+      if (u.dapar.filter((r) => Date.parse(r.at) > since).length >= 1500) throw dailyLimit();
+      u.dseq = (u.dseq || 0) + 1;
+      const row = {
+        id: u.dseq, question_id: questionId, mode, choice: choice ?? null, correct, ms, attempt, set_id: setId || null, at: nowIso(),
+      };
+      u.dapar.push(row);
+      if (u.dapar.length > MAX_DAPAR) u.dapar.splice(0, u.dapar.length - MAX_DAPAR);
+      save();
+      return { ...row };
+    },
+
+    async loadReports() {
+      const u = requireUser();
+      return { reports: [...(u.reports || [])].sort(newestFirst('created_at')).map((r) => ({ ...r })), ready: true };
+    },
+
+    async reportUnclear(ref, rawNote = '') {
+      const u = requireUser();
+      if (!REPORT_REF.test(ref || '') || String(rawNote ?? '').length > 2000) throw invalid();
+      const note = cleanNote(rawNote);
+      if (note.length > 500) throw invalid();
+      u.reports = u.reports || [];
+      const now = nowIso();
+      const open = u.reports.find((r) => r.ref === ref && !r.resolved_at);
+      if (open) {
+        open.note = note;
+        open.updated_at = now;
+        save();
+        return { ...open };
+      }
+      const since = Date.now() - DAY_MS;
+      if (u.reports.filter((r) => Date.parse(r.created_at) > since).length >= 30) throw dailyLimit();
+      const row = { id: nextReportId(), ref, note, created_at: now, updated_at: now, resolved_at: null };
+      u.reports.push(row);
+      save();
+      return { ...row };
+    },
+
     /** Demo only (`demo courses gamma|dapar|both`): what a one-course account sees. */
     async setDemoCourses(list) {
       const u = requireUser();
@@ -294,6 +379,12 @@ export function createLocalBackend() {
           { email: 'stranger@gamma.demo', id: 'demo-x', username: 'xx_hacker', display_name: 'xx_hacker', created_at: ago(60 * 24), last_sign_in_at: ago(60 * 23), last_activity_at: ago(60 * 23), answers: 3, solved: 1, chapters_done: 0, active_days_7: 1, is_admin: false },
         ],
         log: [{ at: ago(60 * 22), action: 'remove', email: 'stranger@gamma.demo', note: 'link leaked', courses: ['gamma'] }],
+        // "לא הבנתי" from the made-up users. The demo user's own reports (u.reports) join them in adminReports.
+        reports: [
+          { id: nextReportId(), user_id: 'demo-dana', ref: 'net-03.q02', note: 'לא הבנתי למה התשובה היא סוויץ\' ולא ראוטר', created_at: ago(40), updated_at: ago(40), resolved_at: null },
+          { id: nextReportId(), user_id: 'demo-test', ref: 'net-01.q04', note: '', created_at: ago(60 * 20), updated_at: ago(60 * 20), resolved_at: null },
+          { id: nextReportId(), user_id: 'demo-dana', ref: 'net-02.q01', note: 'ההסבר על השכבות קצר מדי', created_at: ago(60 * 30), updated_at: ago(60 * 30), resolved_at: ago(60 * 26) },
+        ],
       };
       save();
     },
@@ -303,10 +394,12 @@ export function createLocalBackend() {
       const a = db.admin;
       if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
       const emails = [...new Set([...a.allowed.map((x) => x.email), ...a.accounts.map((x) => x.email)])].sort();
+      const reports = allReports(u, a);
       const users = emails.map((email) => {
         const allow = a.allowed.find((x) => x.email === email) || null;
         const acc = a.accounts.find((x) => x.email === email) || null;
         const mine = acc?.id === u.profile.id;
+        const dapar = mine ? (u.dapar || []) : [];
         return {
           email,
           allowed: Boolean(allow),
@@ -323,11 +416,50 @@ export function createLocalBackend() {
           solved: acc?.solved || 0,
           chapters_done: acc?.chapters_done || 0,
           active_days_7: acc?.active_days_7 || 0,
+          dapar_answers: dapar.length,
+          dapar_correct: dapar.filter((r) => r.correct).length,
+          open_reports: acc ? reports.filter((r) => r.user_id === acc.id && !r.resolved_at).length : 0,
           is_admin: Boolean(acc?.is_admin),
           is_me: acc?.id === u.profile.id,
         };
       });
       return { users, log: a.log.slice(0, 40), now: nowIso() };
+    },
+
+    async adminReports(includeResolved = false) {
+      const u = requireUser();
+      const a = db.admin;
+      if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
+      return allReports(u, a)
+        .filter((r) => includeResolved || !r.resolved_at)
+        .sort(newestFirst('created_at'))
+        .slice(0, 300)
+        .map((r) => {
+          const acc = a.accounts.find((x) => x.id === r.user_id);
+          return { ...r, username: acc?.username ?? null, display_name: acc?.display_name ?? null };
+        });
+    },
+
+    async adminResolveReports(ids, resolved = true) {
+      const u = requireUser();
+      const a = db.admin;
+      if (!a) throw new AppError('forbidden', 'אין הרשאה לפעולה הזו.');
+      if (!Array.isArray(ids) || ids.length < 1 || ids.length > 300 || typeof resolved !== 'boolean') throw invalid();
+      // The live rows: own reports live on the user, the made-up ones on db.admin.
+      const rows = [
+        ...(a.reports || []).map((row) => ({ row, owner: row.user_id })),
+        ...(u.reports || []).map((row) => ({ row, owner: u.profile.id })),
+      ];
+      const hit = rows.filter((x) => ids.includes(x.row.id));
+      // Like the unique index: opening one again while a newer open one exists fails, and nothing changes.
+      if (!resolved && hit.some((x) => x.row.resolved_at
+          && rows.some((o) => o !== x && !o.row.resolved_at && o.owner === x.owner && o.row.ref === x.row.ref))) {
+        throw new AppError('report_open', 'למשתמש הזה כבר יש דיווח פתוח על אותו מקום, אז אי אפשר לפתוח את הישן שוב.');
+      }
+      const now = nowIso();
+      for (const { row } of hit) row.resolved_at = resolved ? (row.resolved_at || now) : null;
+      save();
+      return { changed: hit.length, resolved };
     },
 
     async adminSetAccess(rawEmail, allowed, rawNote = null, rawCourses = null) {

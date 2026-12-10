@@ -8,6 +8,8 @@
  *   'profile'   profile saved
  *   'recovery'  came back from a password-reset email link
  *   'courses'   the admin changed his own course list from the panel
+ *   'dapar'     a dapar answer was saved, or the dapar answers were (re)loaded
+ *   'reports'   a "לא הבנתי" report was sent, or the list was reloaded
  */
 import { createBackend } from './data/backend.js';
 import { loadAllChapters } from './content/loader.js';
@@ -30,7 +32,22 @@ export const store = {
   // Courses this account sees (['gamma'], ['dapar'] or both), from public.my_courses.
   // null = not loaded (signed out, or the load failed and the screen shows why).
   courses: null,
+  // The dapar trainer's answers, newest first (public.dapar_answers). ready = false:
+  // saving is not available (schema.sql not re-run yet, or the load failed: error).
+  dapar: emptyDapar(),
+  // Own "לא הבנתי" reports, newest first. ready = false: the button stays hidden.
+  reports: { list: [], ready: false },
 };
+
+function emptyDapar() {
+  return { answers: [], ready: false, loaded: false, error: null };
+}
+
+/** A load result from the backend -> store.dapar. null = this account has no dapar course. */
+function daparFrom(result) {
+  if (!result) return emptyDapar();
+  return { answers: result.answers || [], ready: Boolean(result.ready), loaded: true, error: result.error || null };
+}
 
 const listeners = new Set();
 
@@ -89,6 +106,8 @@ function clearUserData() {
   store.dataError = null;
   store.isAdmin = false;
   store.courses = null;
+  store.dapar = emptyDapar();
+  store.reports = { list: [], ready: false };
 }
 
 async function safeLoad() {
@@ -111,11 +130,21 @@ export async function loadUserData() {
   const contentP = coursesP
     .then((list) => (cleanCourses(list).includes('gamma') ? loadAllChapters() : null))
     .catch(() => null);
-  const [profile, progress, activity, courses, content] = await Promise.all([
-    b.getProfile(), b.loadProgress(), b.loadActivity(), coursesP, contentP,
+  // The dapar answers (dapar accounts only) and the own reports never fail the whole
+  // load: until schema.sql has their tables, the backend answers { ready: false }.
+  const daparP = coursesP
+    .then((list) => (cleanCourses(list).includes('dapar') ? b.loadDapar() : null))
+    .catch((error) => ({ answers: [], ready: false, error }));
+  const reportsP = b.loadReports().catch((error) => ({ reports: [], ready: false, error }));
+  const [profile, progress, activity, courses, content, dapar, reports] = await Promise.all([
+    b.getProfile(), b.loadProgress(), b.loadActivity(), coursesP, contentP, daparP, reportsP,
   ]);
   store.content = content;
   store.courses = cleanCourses(courses);
+  store.dapar = daparFrom(dapar);
+  store.reports = { list: reports.reports || [], ready: Boolean(reports.ready) };
+  if (dapar?.error) console.warn('[store] dapar answers', dapar.error);
+  if (reports.error) console.warn('[store] reports', reports.error);
   store.profile = profile;
   store.questions = new Map(progress.questions.map((r) => [r.question_id, r]));
   store.chapters = new Map(progress.chapters.map((r) => [r.chapter_id, r]));
@@ -200,6 +229,53 @@ export function setMyCourses(list) {
       store.content = content;
       emit('data');
     });
+  }
+  if (store.courses.includes('dapar') && !store.dapar.loaded) {
+    store.backend.loadDapar()
+      .catch((error) => ({ answers: [], ready: false, error }))
+      .then((result) => {
+        store.dapar = daparFrom(result);
+        emit('dapar', {});
+      });
+  }
+}
+
+// ---- the dapar trainer ----
+
+/**
+ * Saves one answer: { questionId, mode: 'learn'|'sim', choice (index in the
+ * content file, null = time ran out), correct, ms, attempt, setId (sim only) }.
+ */
+export async function recordDaparAnswer(answer) {
+  const row = await store.backend.recordDaparAnswer(answer);
+  store.dapar.answers.unshift(row);
+  emit('dapar', { questionId: row.question_id });
+  return row;
+}
+
+// ---- "לא הבנתי" ----
+
+/** Sends (or updates) a report. ref: a question id, or "dapar-01.lesson-types". */
+export async function reportUnclear(ref, note = '') {
+  const row = await store.backend.reportUnclear(ref, note);
+  store.reports.list = [row, ...store.reports.list.filter((r) => r.id !== row.id)];
+  emit('reports', { ref });
+  return row;
+}
+
+/** The newest report on ref (an open one is always the newest), or null. */
+export function reportFor(ref) {
+  return store.reports.list.find((r) => r.ref === ref) || null;
+}
+
+/** After the admin handled reports in the panel: his own buttons follow. */
+export async function refreshReports() {
+  try {
+    const r = await store.backend.loadReports();
+    store.reports = { list: r.reports || [], ready: Boolean(r.ready) };
+    emit('reports', {});
+  } catch (e) {
+    console.warn('[store] reports refresh failed', e);
   }
 }
 
